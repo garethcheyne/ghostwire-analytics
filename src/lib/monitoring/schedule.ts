@@ -82,24 +82,34 @@ async function deleteInBatches(sql: string) {
   }
 }
 
+/**
+ * One batch of rows past each website's retention, oldest first, deleted by ctid.
+ *
+ * The lateral subquery runs per website, so its cutoff is a single value the planner can push into
+ * the `(website_id, <time>)` index, and `order by <time>` makes it walk that index from the oldest
+ * row. A plain join (cutoff taken from the joined website row) can't use the index: on a 61 GB
+ * `monitor_span` every 5,000-row batch was a sequential scan, about 60 full scans an hour.
+ * Table and column names are fixed below, never user input.
+ */
+function expiredBatchSql(table: string, time: string, days: string) {
+  return `
+    delete from ${table} where ctid = any(array(
+      select x.ctid from website w
+      cross join lateral (
+        select t.ctid from ${table} t
+        where t.website_id = w.website_id
+          and t.${time} < now() - make_interval(days => w.${days})
+        order by t.${time}
+        limit $1) x
+      limit $1))`;
+}
+
 /** Deletes monitoring data past each website's retention. Returns the rows removed per table. */
 export async function runMonitoringRetention() {
   // Each statement picks a batch through the website's own setting, then deletes it by ctid.
-  const spans = await deleteInBatches(`
-    delete from monitor_span where ctid = any(array(
-      select s.ctid from monitor_span s join website w on w.website_id = s.website_id
-      where s.start_time < now() - make_interval(days => w.monitor_span_days)
-      limit $1))`);
-  const minutes = await deleteInBatches(`
-    delete from monitor_metric_minute where ctid = any(array(
-      select m.ctid from monitor_metric_minute m join website w on w.website_id = m.website_id
-      where m.bucket < now() - make_interval(days => w.monitor_minute_days)
-      limit $1))`);
-  const hours = await deleteInBatches(`
-    delete from monitor_metric_hour where ctid = any(array(
-      select h.ctid from monitor_metric_hour h join website w on w.website_id = h.website_id
-      where h.bucket < now() - make_interval(days => w.monitor_hour_days)
-      limit $1))`);
+  const spans = await deleteInBatches(expiredBatchSql('monitor_span', 'start_time', 'monitor_span_days'));
+  const minutes = await deleteInBatches(expiredBatchSql('monitor_metric_minute', 'bucket', 'monitor_minute_days'));
+  const hours = await deleteInBatches(expiredBatchSql('monitor_metric_hour', 'bucket', 'monitor_hour_days'));
   const cumulative = await deleteInBatches(`
     delete from monitor_cumulative where ctid = any(array(
       select ctid from monitor_cumulative

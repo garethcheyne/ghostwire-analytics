@@ -58,6 +58,13 @@ describe('retention', () => {
     expect(removed.spans).toBe(5012);
     const statements = client.$executeRawUnsafe.mock.calls.map(([sql]) => String(sql));
     expect(statements[0]).toContain('make_interval(days => w.monitor_span_days)');
+    // per-website lateral batches, oldest first: what lets Postgres use the (website_id, time) indexes
+    for (const [table, time] of [['monitor_span', 'start_time'], ['monitor_metric_minute', 'bucket'], ['monitor_metric_hour', 'bucket']]) {
+      const sql = statements.find(s => s.includes(`delete from ${table} `))!;
+      expect(sql).toContain('cross join lateral');
+      expect(sql).toContain('t.website_id = w.website_id');
+      expect(sql).toContain(`order by t.${time}`);
+    }
     expect(statements.some(s => s.includes('w.monitor_minute_days'))).toBe(true);
     expect(statements.some(s => s.includes('w.monitor_hour_days') && s.includes('monitor_metric_hour'))).toBe(true);
     expect(statements.some(s => s.includes('monitor_cumulative'))).toBe(true);
