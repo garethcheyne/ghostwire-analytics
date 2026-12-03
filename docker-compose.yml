@@ -107,6 +107,22 @@ services:
       POSTGRES_DB: ghostwire_analytics
       POSTGRES_USER: ghostwire
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-ghostwire}
+    # Memory: stock Postgres (128 MB shared_buffers, 64 MB maintenance_work_mem) is far too small
+    # once monitoring data grows (monitor_span reached 61 GB, 57% cache hits). Moderate defaults;
+    # raise them in .env on a bigger machine. maintenance_work_mem also sizes autovacuum's memory,
+    # which decides how many passes a vacuum of the big monitoring indexes needs.
+    command:
+      - postgres
+      - -c
+      - shared_buffers=${DB_SHARED_BUFFERS:-512MB}
+      - -c
+      - effective_cache_size=${DB_EFFECTIVE_CACHE_SIZE:-2GB}
+      - -c
+      - maintenance_work_mem=${DB_MAINTENANCE_WORK_MEM:-256MB}
+      - -c
+      - work_mem=${DB_WORK_MEM:-8MB}
+    # parallel queries share memory through /dev/shm, which Docker caps at 64 MB
+    shm_size: ${DB_SHM_SIZE:-512mb}
     ports:
       - "127.0.0.1:${DB_PORT:-5436}:5432"
     volumes:
