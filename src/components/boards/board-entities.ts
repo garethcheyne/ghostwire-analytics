@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useActiveTeam } from '@/hooks/use-active-team';
 import { api, type PageResult } from '@/lib/api-client';
 import type { BoardEntityType } from '@/lib/boards';
+import { ALL_TEAMS_SCOPE } from '@/lib/scope';
 
 export interface BoardEntity {
   id: string;
@@ -10,24 +11,27 @@ export interface BoardEntity {
   type: BoardEntityType;
 }
 
-/** Websites, links and pixels in the current context, for picking what a widget shows. */
+/**
+ * Websites, links and pixels in the current context, for picking what a widget shows. In the
+ * admin-only "All teams" scope: every website, and your own links and pixels.
+ */
 export function useBoardEntities({ enabled = true }: { enabled?: boolean } = {}) {
-  const { teamId, isPending } = useActiveTeam();
+  const { teamId, allTeams, isPending } = useActiveTeam();
 
   return useQuery({
-    queryKey: ['boards', 'entities', teamId],
+    queryKey: ['boards', 'entities', allTeams ? ALL_TEAMS_SCOPE : teamId],
     enabled: enabled && !isPending,
     queryFn: async () => {
       const base = teamId ? `/teams/${teamId}` : '';
-      const list = (kind: string) =>
+      const list = (path: string, params: Record<string, string | number> = {}) =>
         api
-          .get<PageResult<{ id: string; name: string }>>(`${base}/${kind}`, { pageSize: 200 })
+          .get<PageResult<{ id: string; name: string }>>(path, { pageSize: 200, ...params })
           .then(result => result.data)
           .catch(() => []);
       const [websites, links, pixels] = await Promise.all([
-        list('websites'),
-        list('links'),
-        list('pixels'),
+        allTeams ? list('/admin/websites', { orderBy: 'name' }) : list(`${base}/websites`),
+        list(`${base}/links`),
+        list(`${base}/pixels`),
       ]);
 
       return [

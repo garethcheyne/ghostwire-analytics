@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { Prisma, Website } from '@/generated/prisma/client';
 import { ROLES } from '@/lib/constants';
 import prisma, { getSchema } from '@/lib/prisma';
+import { PERSONAL_TEAM_FILTER } from '@/lib/scope';
 import { sanitizeSortFilters } from '@/lib/sort';
 import type { PageResult, QueryFilters } from '@/lib/types';
 
@@ -183,6 +184,27 @@ export async function getUserWebsites(userId: string, filters?: QueryFilters) {
       },
     },
     sanitizeSortFilters(filters, WEBSITE_SORT_FIELDS, { orderBy: 'name' }),
+  );
+}
+
+/**
+ * Every website, personal and every team's (admins only: callers check `canViewAllWebsites`).
+ * `teamId` narrows to one team, or to user-owned websites with `PERSONAL_TEAM_FILTER`.
+ */
+export async function getAllWebsites(
+  filters: QueryFilters = {},
+  { teamId, include }: { teamId?: string; include?: Prisma.WebsiteInclude } = {},
+) {
+  return getWebsites(
+    {
+      where: teamId === PERSONAL_TEAM_FILTER ? { teamId: null } : teamId ? { teamId } : {},
+      include: include ?? {
+        user: { select: { id: true, username: true } },
+        team: { select: { id: true, name: true } },
+      },
+      orderBy: { createdAt: 'desc' },
+    },
+    filters,
   );
 }
 

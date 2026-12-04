@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { DateRangePicker } from '@/components/analytics/date-range-picker';
+import { ownerLabel, TeamFilter } from '@/components/layout/team-filter';
 import { PageHeader } from '@/components/page-header';
 import { QueryError } from '@/components/query-error';
 import {
@@ -50,6 +51,7 @@ import {
   useDeleteBoard,
   useSaveBoard,
 } from '@/hooks/queries/boards';
+import { useActiveTeam } from '@/hooks/use-active-team';
 import { ApiError } from '@/lib/api-client';
 import type { BoardParameters } from '@/lib/types';
 import { BoardCanvas } from './board-canvas';
@@ -122,19 +124,28 @@ function NewBoardButton() {
 }
 
 export function BoardsView() {
-  const { data, isPending } = useBoards();
+  const { allTeams } = useActiveTeam();
+  const [teamFilter, setTeamFilter] = useState<string>();
+  const { data, isPending } = useBoards('', allTeams ? teamFilter : undefined);
 
   return (
     <div className="space-y-6">
       <PageHeader
         icon={LayoutDashboard}
         title="Boards"
-        description="Custom dashboards across your websites, links and pixels."
+        description={
+          allTeams
+            ? 'Every board, from every team and user.'
+            : 'Custom dashboards across your websites, links and pixels.'
+        }
       >
         <NewBoardButton />
       </PageHeader>
+      {allTeams && <TeamFilter value={teamFilter} onChange={setTeamFilter} />}
       {isPending ? (
         <Skeleton className="h-40 w-full" />
+      ) : allTeams && teamFilter && !data?.data.length ? (
+        <p className="py-8 text-center text-sm text-muted-foreground">No boards for this team.</p>
       ) : !data?.data.length ? (
         <Empty className="border">
           <EmptyHeader>
@@ -168,6 +179,7 @@ export function BoardsView() {
                     </CardDescription>
                   </CardHeader>
                   <CardContent className="text-xs text-muted-foreground">
+                    {allTeams && <>{ownerLabel(board)} · </>}
                     {widgets} {widgets === 1 ? 'widget' : 'widgets'} · updated{' '}
                     {formatDistanceToNowStrict(new Date(board.updatedAt ?? board.createdAt), {
                       addSuffix: true,

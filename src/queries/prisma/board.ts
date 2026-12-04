@@ -1,6 +1,7 @@
 import type { Board, Prisma } from '@/generated/prisma/client';
 import { BOARD_TYPES } from '@/lib/boards';
 import prisma from '@/lib/prisma';
+import { PERSONAL_TEAM_FILTER } from '@/lib/scope';
 import { sanitizeSortFilters } from '@/lib/sort';
 import type { PageResult, QueryFilters } from '@/lib/types';
 
@@ -42,6 +43,28 @@ export async function getUserBoards(userId: string, filters?: QueryFilters) {
         type: {
           not: BOARD_TYPES.dashboard,
         },
+      },
+    },
+    filters,
+  );
+}
+
+/**
+ * Every board, personal and every team's, without personal dashboards (admins only: callers
+ * check `canViewAllTeams`). `teamId` narrows like `getAllWebsites`.
+ */
+export async function getAllBoards(filters?: QueryFilters, teamId?: string) {
+  return getBoards(
+    {
+      where: {
+        ...(teamId === PERSONAL_TEAM_FILTER ? { teamId: null } : teamId ? { teamId } : {}),
+        type: {
+          not: BOARD_TYPES.dashboard,
+        },
+      },
+      include: {
+        user: { select: { id: true, username: true } },
+        team: { select: { id: true, name: true } },
       },
     },
     filters,

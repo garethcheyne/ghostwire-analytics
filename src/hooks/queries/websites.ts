@@ -2,6 +2,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useActiveTeam } from '@/hooks/use-active-team';
 import { api, type PageResult } from '@/lib/api-client';
+import { ALL_TEAMS_SCOPE } from '@/lib/scope';
 
 export interface Website {
   id: string;
@@ -22,6 +23,8 @@ export interface Website {
   monitorMinuteDays: number;
   monitorHourDays: number;
   user?: { id: string; username: string | null } | null;
+  /** Included in the "All teams" scope. */
+  team?: { id: string; name: string } | null;
   createUser?: { id: string; username: string | null } | null;
 }
 
@@ -42,25 +45,39 @@ export interface WebsiteListParams {
   search?: string;
   page?: number;
   pageSize?: number;
+  /** "All teams" scope only: one team's websites, or `PERSONAL_TEAM_FILTER`. */
+  teamId?: string;
 }
 
 export const websiteKeys = {
   all: ['websites'] as const,
-  list: (teamId: string | null, params: WebsiteListParams) =>
-    ['websites', 'list', teamId, params] as const,
+  list: (scope: string | null, params: WebsiteListParams) =>
+    ['websites', 'list', scope, params] as const,
   detail: (websiteId: string) => ['websites', 'detail', websiteId] as const,
 };
 
-/** Websites for the current context: the active team's, or the user's own. */
-export function useWebsites(params: WebsiteListParams = {}) {
-  const { teamId, isPending } = useActiveTeam();
+/**
+ * Websites for the current context: the active team's, or the user's own. In the admin-only
+ * "All teams" scope, every website (optionally narrowed by `params.teamId`).
+ */
+export function useWebsites({ teamId: teamFilter, ...params }: WebsiteListParams = {}) {
+  const { teamId, allTeams, isPending } = useActiveTeam();
 
   return useQuery({
-    queryKey: websiteKeys.list(teamId, params),
+    queryKey: websiteKeys.list(
+      allTeams ? ALL_TEAMS_SCOPE : teamId,
+      allTeams ? { ...params, teamId: teamFilter } : params,
+    ),
     queryFn: () =>
-      api.get<PageResult<Website>>(teamId ? `/teams/${teamId}/websites` : '/websites', {
-        ...params,
-      }),
+      allTeams
+        ? api.get<PageResult<Website>>('/admin/websites', {
+            orderBy: 'name',
+            ...params,
+            ...(teamFilter && { teamId: teamFilter }),
+          })
+        : api.get<PageResult<Website>>(teamId ? `/teams/${teamId}/websites` : '/websites', {
+            ...params,
+          }),
     enabled: !isPending,
   });
 }

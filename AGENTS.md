@@ -61,6 +61,10 @@ are not listed); add a package there if an install warns about ignored build scr
   `teamId` columns reference `organization.id`. Login sessions are `AuthSession` (table `auth_session`) because
   `session` is Umami's visitor-session table. IDs are UUIDs (`advanced.database.generateId: 'uuid'`).
 - **Team context** is the session's active organization (team switcher in the sidebar), not Umami's `/teams/:id` URLs.
+  Admins also get **All teams** (`src/lib/scope.ts`): the `gwa_scope=all` cookie with no active organization,
+  read by the `(main)` layout only for admins (`useActiveTeam().allTeams`). Websites, Boards and the dashboard's
+  site picker then use `/api/admin/websites` and `/api/admin/boards` (`getAllWebsites`/`getAllBoards`, optional
+  `teamId` filter or `personal`), which refuse non-admins. Detail pages work because admins can view any website/board.
 - **API auth**: ported routes go through one `checkAuth(request)` (`src/lib/auth.ts`) that accepts the Better Auth
   session cookie, `Authorization: Bearer gwa_...` API keys, or share tokens. Keep that single entry point.
   Better Auth is configured in `src/lib/better-auth.ts` and imported lazily from server code, so modules that only
