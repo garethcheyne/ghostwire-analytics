@@ -155,8 +155,12 @@ are not listed); add a package there if an install warns about ignored build scr
 - **Single sign-on** (`src/lib/sso.ts`): Better Auth `genericOAuth` provider `oidc` when `OIDC_DISCOVERY_URL` and
   `OIDC_CLIENT_ID` are set. Existing users link by email only when the provider marks it verified
   (`requireLocalEmailVerified: false`, provider not "trusted"); new users only with `OIDC_AUTO_CREATE=true`.
-- **Retention** (`src/lib/retention.ts`, scheduled from instrumentation): off unless `DATA_RETENTION_DAYS` (or the
-  per-kind `REPLAY_`/`HEATMAP_`/`ERROR_RETENTION_DAYS`) is set. Never deletes page views, events or saved replays.
+- **Retention** (`src/lib/retention.ts`, hourly from instrumentation, always on): per website `replay_days`,
+  `heatmap_days`, `error_days` (default 14, 1..3650, CHECK constraints in the migration), edited in Website settings ›
+  Data (`canUpdateWebsite`) or for every site at once in Administration › Settings (`/api/admin/settings/retention`).
+  Same per-website `cross join lateral` + `order by created_at` batches as monitoring retention, so the
+  `(website_id, created_at)` indexes are used. Never deletes page views, events, sessions or saved replays; empty
+  error groups go unless ignored. The old `*_RETENTION_DAYS` env vars are ignored (warning at start).
 - **Logging** (`src/lib/logger.ts`, `src/lib/metrics.ts`): server code logs through `log.info/warn/error(event,
   fields)` (JSON lines to stdout and daily files in `LOG_DIR`; errors are serialized with their stack), never
   `console`. Per-request outcomes go to counters (`count('send.dropped.bot')`), flushed as one `stats` line every

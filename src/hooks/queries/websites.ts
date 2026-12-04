@@ -22,6 +22,10 @@ export interface Website {
   monitorSpanDays: number;
   monitorMinuteDays: number;
   monitorHourDays: number;
+  /** Data retention in days: raw replays, heatmap events and error events. */
+  replayDays: number;
+  heatmapDays: number;
+  errorDays: number;
   user?: { id: string; username: string | null } | null;
   /** Included in the "All teams" scope. */
   team?: { id: string; name: string } | null;
@@ -115,6 +119,9 @@ export function useUpdateWebsite(websiteId: string) {
           | 'monitorSpanDays'
           | 'monitorMinuteDays'
           | 'monitorHourDays'
+          | 'replayDays'
+          | 'heatmapDays'
+          | 'errorDays'
         >
       >,
     ) => api.post<Website>(`/websites/${websiteId}`, data),

@@ -18,7 +18,6 @@ export async function register() {
       logDir: process.env.LOG_DIR ?? null,
       email: !!process.env.SMTP_URL,
       sso: !!process.env.OIDC_DISCOVERY_URL,
-      retention: process.env.DATA_RETENTION_DAYS ?? null,
       sharedRateLimits: process.env.RATE_LIMIT_STORE === 'postgres',
     });
 
@@ -49,7 +48,7 @@ export async function register() {
       log.error('setup.admin_check_failed', { error });
     }
 
-    // Deletes old replay/heatmap/error data, only when a retention period is configured.
+    // Deletes replay/heatmap/error data past each website's retention, hourly.
     const { startRetentionSchedule } = await import('@/lib/retention');
     startRetentionSchedule();
 

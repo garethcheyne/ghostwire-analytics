@@ -20,11 +20,6 @@ services:
       LOG_DIR: /app/logs
       LOG_LEVEL: ${LOG_LEVEL:-info}
       LOG_RETENTION_DAYS: ${LOG_RETENTION_DAYS:-30}
-      # Optional: delete raw replay/heatmap/error data older than N days (unset = keep all).
-      DATA_RETENTION_DAYS: ${DATA_RETENTION_DAYS:-}
-      REPLAY_RETENTION_DAYS: ${REPLAY_RETENTION_DAYS:-}
-      HEATMAP_RETENTION_DAYS: ${HEATMAP_RETENTION_DAYS:-}
-      ERROR_RETENTION_DAYS: ${ERROR_RETENTION_DAYS:-}
       # Optional: email alerts and reports.
       SMTP_URL: ${SMTP_URL:-}
       SMTP_FROM: ${SMTP_FROM:-}

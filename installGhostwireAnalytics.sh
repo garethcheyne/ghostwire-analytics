@@ -18,7 +18,6 @@
 #   GW_ADMIN_USERNAME  what they sign in with (default: the email)
 #   GW_ADMIN_PASSWORD  at least 12 characters (default: a random one, shown once at the end)
 #   GW_BACKUPS         yes or no: daily database backups to backups/ (default: yes)
-#   GW_RETENTION_DAYS  delete replays, heatmaps and errors after this many days (default: keep them)
 #
 # Every Ghostwire app has one of these at its root, with the same options and steps:
 #   1 Pre-flight  2 Settings  3 Build  4 Start  5 Health check  6 Admin account  7 Done
@@ -49,7 +48,6 @@ check_username() {
     echo "The username needs 3-255 letters, digits or _ . + @ - (an email is fine)."
   fi
 }
-check_days() { [[ "$1" =~ ^[0-9]*$ ]] || echo "Give a number of days, or nothing to keep everything."; }
 
 app_questions() {
   [ "$RESUME" = true ] && return 0
@@ -61,7 +59,6 @@ app_questions() {
   ask GW_ADMIN_USERNAME "Username to sign in with" "$GW_ADMIN_EMAIL" check_username
   ask_password GW_ADMIN_PASSWORD "The first admin's password"
   ask GW_BACKUPS "Daily database backups to backups/? (yes/no)" yes check_yes_no
-  ask GW_RETENTION_DAYS "Delete replays, heatmaps and errors after how many days? (Enter keeps them)" "" check_days
 }
 
 app_summary() {
@@ -69,11 +66,7 @@ app_summary() {
   summary_line "Ports" "app $GW_PORT, database 127.0.0.1:$GW_DB_PORT"
   summary_line "Admin" "$GW_ADMIN_USERNAME <$GW_ADMIN_EMAIL>"
   summary_line "Backups" "$(is_yes "$GW_BACKUPS" && echo "daily, to backups/" || echo "only before each upgrade")"
-  if [ -n "$GW_RETENTION_DAYS" ]; then
-    summary_line "Retention" "replays, heatmaps and errors for $GW_RETENTION_DAYS days"
-  else
-    summary_line "Retention" "keep everything"
-  fi
+  summary_line "Retention" "replays, heatmaps and errors 14 days (per site, in Website settings)"
   case "$GW_URL" in https://*) ;; *) warn "Sign-in needs HTTPS in production; http:// is only for trying it out." ;; esac
 }
 
@@ -87,7 +80,6 @@ app_env() {
   env_set ADMIN_USERNAME "$GW_ADMIN_USERNAME"
   env_set ADMIN_EMAIL "$GW_ADMIN_EMAIL"
   env_set ADMIN_PASSWORD "$GW_ADMIN_PASSWORD"
-  [ -z "$GW_RETENTION_DAYS" ] || env_set DATA_RETENTION_DAYS "$GW_RETENTION_DAYS"
   # Read by upgradeGhostwireAnalytics.sh too: keeps the backup service running.
   if is_yes "$GW_BACKUPS"; then env_set BACKUPS true; else env_set BACKUPS false; fi
 }

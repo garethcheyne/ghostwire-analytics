@@ -271,6 +271,13 @@ model Website {
   monitorMinuteDays Int @default(30) @map("monitor_minute_days")
   monitorHourDays   Int @default(396) @map("monitor_hour_days")
 
+  // Days to keep raw session replays, heatmap events and error events (groups go once empty, unless
+  // ignored). Page views, events and visitor sessions aren't affected; saved replays are kept forever.
+  // Enforced hourly by src/lib/retention.ts; checked 1..3650 in the database too.
+  replayDays  Int @default(14) @map("replay_days")
+  heatmapDays Int @default(14) @map("heatmap_days")
+  errorDays   Int @default(14) @map("error_days")
+
   user                User?                @relation("user", fields: [userId], references: [id])
   createUser          User?                @relation("createUser", fields: [createdBy], references: [id])
   team                Organization?        @relation(fields: [teamId], references: [id])
