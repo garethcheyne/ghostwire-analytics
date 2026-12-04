@@ -13,7 +13,7 @@ const client = {
 const webPush = { sendNotification: vi.fn(), generateVAPIDKeys: vi.fn() };
 
 vi.mock('@/lib/prisma', () => ({ default: { client } }));
-vi.mock('web-push', () => ({ default: webPush }));
+vi.mock('web-push', () => webPush);
 
 const { channelRecipients, getVapidKeys, sendPush, sendPushNotification, toPayload, vapidSubject } =
   await import('./push');

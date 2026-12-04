@@ -25,8 +25,9 @@ export interface PushPayload {
   level?: Notification['level'];
 }
 
+// web-push 4 is ESM with named exports only (no default export).
 async function webPush() {
-  return (await import('web-push')).default;
+  return import('web-push');
 }
 
 let cachedKeys: VapidKeys | undefined;

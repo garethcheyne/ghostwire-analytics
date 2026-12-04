@@ -37,6 +37,9 @@ TypeScript is held at 6.0.3 exactly (below 6.1 until typescript-eslint supports 
 suite's `CONVENTIONS.md` for the versions every Ghostwire app shares.
 Dependency build scripts are allow-listed in `pnpm.onlyBuiltDependencies` in package.json (pnpm 10 skips any that
 are not listed); add a package there if an install warns about ignored build scripts.
+`pnpm.overrides` patches vulnerable transitive dependencies that have no upstream fix yet:
+`@prisma/config>effect` (Prisma 7.10.1 pins effect 3.20.0, GHSA-7589-6fvf-x4pw, fixed in 3.22.1). Drop an
+override once the parent package ships the fix (check with `pnpm audit` after removing it).
 
 ## Theming and UI rules
 - The look comes from the suite's `@ghostwire` shadcn registry (`../ui/README.md`, rules in `../design/README.md`):
