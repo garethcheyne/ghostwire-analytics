@@ -4,8 +4,9 @@ import { config as loadEnv } from 'dotenv';
 import fs from 'node:fs';
 import path from 'node:path';
 import https from 'node:https';
-import { list } from 'tar';
-import zlib from 'node:zlib';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import { entries } from 'tar';
 
 loadEnv({ path: ['.env.local', '.env'], quiet: true });
 
@@ -39,13 +40,20 @@ if (!fs.existsSync(dest)) {
 // Check if URL points to a direct .mmdb file (already extracted)
 const isDirectMmdb = url.endsWith('.mmdb');
 
-// Download handler for compressed tar.gz files
-const downloadCompressed = url =>
-  new Promise(resolve => {
-    https.get(url, res => {
-      resolve(res.pipe(zlib.createGunzip({})).pipe(list()));
-    });
-  });
+// Download handler for compressed tar.gz files: saves every .mmdb in the archive.
+// tar 8 reads web streams / async iterables (no more piping into list()).
+const downloadCompressed = async url => {
+  const res = await fetch(url);
+  if (!res.ok || !res.body) throw new Error(`HTTP ${res.status} for ${url}`);
+
+  const tarStream = res.body.pipeThrough(new DecompressionStream('gzip'));
+  for await (const entry of entries(tarStream)) {
+    if (entry.type !== 'File' || !entry.path.endsWith('.mmdb')) continue;
+    const filename = path.join(dest, path.basename(entry.path));
+    await pipeline(Readable.fromWeb(entry.body), fs.createWriteStream(filename));
+    console.log('Saved geo database:', filename);
+  }
+};
 
 // Download handler for direct .mmdb files
 const downloadDirect = (url, originalUrl) =>
@@ -84,26 +92,6 @@ if (isDirectMmdb) {
   });
 } else {
   downloadCompressed(url)
-    .then(
-      res =>
-        new Promise((resolve, reject) => {
-          res.on('entry', entry => {
-            if (entry.path.endsWith('.mmdb')) {
-              const filename = path.join(dest, path.basename(entry.path));
-              entry.pipe(fs.createWriteStream(filename));
-
-              console.log('Saved geo database:', filename);
-            }
-          });
-
-          res.on('error', e => {
-            reject(e);
-          });
-          res.on('finish', () => {
-            resolve();
-          });
-        }),
-    )
     .catch(e => {
       console.error('Failed to download geo database:', e);
       process.exit(1);
