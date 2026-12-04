@@ -93,3 +93,16 @@ export function generateAccessCode() {
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
   return `team_${Array.from(bytes, byte => alphabet[byte % alphabet.length]).join('')}`;
 }
+
+/** Every team, for the "All teams" scope's team filter (admins only: `/api/admin/teams`). */
+export function useAllTeamOptions({ enabled = true }: { enabled?: boolean } = {}) {
+  return useQuery({
+    queryKey: ['admin', 'teams', 'options'],
+    queryFn: () =>
+      api.get<PageResult<{ id: string; name: string }>>('/admin/teams', {
+        pageSize: 500,
+        orderBy: 'name',
+      }),
+    enabled,
+  });
+}

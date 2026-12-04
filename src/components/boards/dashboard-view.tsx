@@ -18,6 +18,7 @@ import {
 import { Skeleton } from '@/components/ui/skeleton';
 import { Spinner } from '@/components/ui/spinner';
 import { useDashboard, useSaveDashboard } from '@/hooks/queries/boards';
+import { useActiveTeam } from '@/hooks/use-active-team';
 import type { BoardParameters } from '@/lib/types';
 import { BoardCanvas } from './board-canvas';
 import { useBoardEntities } from './board-entities';
@@ -55,6 +56,7 @@ function starterLayout(websiteIds: string[]): BoardParameters {
 }
 
 export function DashboardView() {
+  const { allTeams } = useActiveTeam();
   const { data: dashboard, isPending } = useDashboard();
   const { data: entities, isPending: entitiesPending } = useBoardEntities();
   const save = useSaveDashboard();
@@ -84,7 +86,13 @@ export function DashboardView() {
 
   return (
     <div className="space-y-6">
-      <PageHeader icon={PanelsTopLeft} title="Dashboard" description="Your numbers at a glance.">
+      <PageHeader
+        icon={PanelsTopLeft}
+        title="Dashboard"
+        description={
+          allTeams ? 'Your numbers at a glance, across every team.' : 'Your numbers at a glance.'
+        }
+      >
         {editing ? (
           <>
             <Button

@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { BarChart3, Globe, MoreHorizontal, Search, Settings } from 'lucide-react';
 import Link from 'next/link';
 import { useDeferredValue, useState } from 'react';
+import { ownerLabel, TeamFilter } from '@/components/layout/team-filter';
 import { PageHeader } from '@/components/page-header';
 import { QueryError } from '@/components/query-error';
 import { Button } from '@/components/ui/button';
@@ -59,11 +60,18 @@ function useWebsiteCharts(websites: Website[]) {
 }
 
 export function WebsitesView() {
-  const { team } = useActiveTeam();
+  const { team, allTeams } = useActiveTeam();
   const [search, setSearch] = useState('');
+  const [teamFilter, setTeamFilter] = useState<string>();
   const [page, setPage] = useState(1);
   const deferredSearch = useDeferredValue(search);
-  const { data, error, isPending } = useWebsites({ search: deferredSearch, page, pageSize: PAGE_SIZE });
+  const { data, error, isPending } = useWebsites({
+    search: deferredSearch,
+    page,
+    pageSize: PAGE_SIZE,
+    ...(allTeams && { teamId: teamFilter }),
+  });
+  const filtered = !!search || (allTeams && !!teamFilter);
   const websites = data?.data ?? [];
   const { data: charts } = useWebsiteCharts(websites);
   const pageCount = data ? Math.max(1, Math.ceil(data.count / PAGE_SIZE)) : 1;
@@ -73,24 +81,41 @@ export function WebsitesView() {
       <PageHeader
         icon={Globe}
         title="Websites"
-        description={team ? `Websites shared with ${team.name}.` : 'Websites you track.'}
+        description={
+          allTeams
+            ? 'Every website, from every team and user.'
+            : team
+              ? `Websites shared with ${team.name}.`
+              : 'Websites you track.'
+        }
       >
         <AddWebsiteDialog />
       </PageHeader>
 
-      <InputGroup className="max-w-sm">
-        <InputGroupAddon>
-          <Search />
-        </InputGroupAddon>
-        <InputGroupInput
-          placeholder="Search websites"
-          value={search}
-          onChange={event => {
-            setSearch(event.target.value);
-            setPage(1);
-          }}
-        />
-      </InputGroup>
+      <div className="flex flex-wrap items-center gap-2">
+        <InputGroup className="max-w-sm">
+          <InputGroupAddon>
+            <Search />
+          </InputGroupAddon>
+          <InputGroupInput
+            placeholder="Search websites"
+            value={search}
+            onChange={event => {
+              setSearch(event.target.value);
+              setPage(1);
+            }}
+          />
+        </InputGroup>
+        {allTeams && (
+          <TeamFilter
+            value={teamFilter}
+            onChange={value => {
+              setTeamFilter(value);
+              setPage(1);
+            }}
+          />
+        )}
+      </div>
 
       {isPending ? (
         <Card>
@@ -108,14 +133,14 @@ export function WebsitesView() {
             <EmptyMedia variant="icon">
               <Globe />
             </EmptyMedia>
-            <EmptyTitle>{search ? 'No matching websites' : 'No websites yet'}</EmptyTitle>
+            <EmptyTitle>{filtered ? 'No matching websites' : 'No websites yet'}</EmptyTitle>
             <EmptyDescription>
-              {search
+              {filtered
                 ? 'Try a different search.'
                 : 'Add a website to get its tracking snippet and start collecting visits.'}
             </EmptyDescription>
           </EmptyHeader>
-          {!search && (
+          {!filtered && (
             <EmptyContent>
               <AddWebsiteDialog />
             </EmptyContent>
@@ -128,6 +153,7 @@ export function WebsitesView() {
               <TableRow>
                 <TableHead>Name</TableHead>
                 <TableHead className="hidden md:table-cell">Domain</TableHead>
+                {allTeams && <TableHead className="hidden md:table-cell">Team / owner</TableHead>}
                 <TableHead className="hidden sm:table-cell">Last 7 days</TableHead>
                 <TableHead className="text-right">Visitors</TableHead>
                 <TableHead className="w-12">
@@ -149,6 +175,11 @@ export function WebsitesView() {
                     <TableCell className="hidden text-muted-foreground md:table-cell">
                       {website.domain}
                     </TableCell>
+                    {allTeams && (
+                      <TableCell className="hidden text-muted-foreground md:table-cell">
+                        {ownerLabel(website)}
+                      </TableCell>
+                    )}
                     <TableCell className="hidden sm:table-cell">
                       {chart ? (
                         <WebsiteSparkline values={chart.values} />

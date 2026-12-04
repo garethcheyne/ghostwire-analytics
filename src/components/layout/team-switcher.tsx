@@ -1,5 +1,5 @@
 'use client';
-import { Check, ChevronsUpDown, User, Users } from 'lucide-react';
+import { Check, ChevronsUpDown, Layers, User, Users } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import {
   DropdownMenu,
@@ -16,24 +16,31 @@ import {
   SidebarMenuItem,
   useSidebar,
 } from '@/components/ui/sidebar';
+import { useAllTeams } from '@/hooks/use-active-team';
 import { authClient } from '@/lib/auth-client';
+import { setAllTeamsScope } from '@/lib/scope';
 
 /**
  * Switches between personal context and a team. Replaces Umami's /teams/:id URL prefix:
- * the choice is stored as the session's active organization.
+ * the choice is stored as the session's active organization. Admins also get "All teams"
+ * (every team's and user's items in one view), stored in the scope cookie (`src/lib/scope.ts`).
  */
-export function TeamSwitcher() {
+export function TeamSwitcher({ isAdmin = false }: { isAdmin?: boolean }) {
   const router = useRouter();
   const { isMobile } = useSidebar();
+  const allTeams = useAllTeams();
   const { data: teams } = authClient.useListOrganizations();
   const { data: activeTeam } = authClient.useActiveOrganization();
 
-  async function select(organizationId: string | null) {
+  async function select(organizationId: string | null, all = false) {
     await authClient.organization.setActive({ organizationId });
+    setAllTeamsScope(all);
     router.refresh();
   }
 
-  const Icon = activeTeam ? Users : User;
+  const current = allTeams ? null : activeTeam;
+  const Icon = allTeams ? Layers : current ? Users : User;
+  const label = allTeams ? 'All teams' : (current?.name ?? 'Personal');
 
   return (
     <SidebarMenu>
@@ -42,7 +49,7 @@ export function TeamSwitcher() {
           <DropdownMenuTrigger asChild>
             <SidebarMenuButton variant="outline" className="data-open:bg-sidebar-accent">
               <Icon />
-              <span>{activeTeam?.name ?? 'Personal'}</span>
+              <span>{label}</span>
               <ChevronsUpDown className="ml-auto" />
             </SidebarMenuButton>
           </DropdownMenuTrigger>
@@ -52,10 +59,17 @@ export function TeamSwitcher() {
             side={isMobile ? 'bottom' : 'right'}
           >
             <DropdownMenuGroup>
+              {isAdmin && (
+                <DropdownMenuItem onSelect={() => select(null, true)}>
+                  <Layers />
+                  All teams
+                  {allTeams && <Check className="ml-auto" />}
+                </DropdownMenuItem>
+              )}
               <DropdownMenuItem onSelect={() => select(null)}>
                 <User />
                 Personal
-                {!activeTeam && <Check className="ml-auto" />}
+                {!allTeams && !current && <Check className="ml-auto" />}
               </DropdownMenuItem>
             </DropdownMenuGroup>
             {teams && teams.length > 0 && (
@@ -67,7 +81,7 @@ export function TeamSwitcher() {
                     <DropdownMenuItem key={team.id} onSelect={() => select(team.id)}>
                       <Users />
                       {team.name}
-                      {activeTeam?.id === team.id && <Check className="ml-auto" />}
+                      {current?.id === team.id && <Check className="ml-auto" />}
                     </DropdownMenuItem>
                   ))}
                 </DropdownMenuGroup>

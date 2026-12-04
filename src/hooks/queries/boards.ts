@@ -2,6 +2,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useActiveTeam } from '@/hooks/use-active-team';
 import { api, type PageResult } from '@/lib/api-client';
+import { ALL_TEAMS_SCOPE } from '@/lib/scope';
 import type { BoardParameters } from '@/lib/types';
 
 export interface BoardSummary {
@@ -12,27 +13,46 @@ export interface BoardSummary {
   userId: string | null;
   teamId: string | null;
   parameters: BoardParameters;
+  /** Included in the "All teams" scope. */
+  user?: { id: string; username: string | null } | null;
+  team?: { id: string; name: string } | null;
   createdAt: string;
   updatedAt: string | null;
 }
 
 const keys = {
   all: ['boards'] as const,
-  list: (teamId: string | null, search: string) => ['boards', 'list', teamId, search] as const,
+  list: (scope: string | null, search: string, teamFilter?: string) =>
+    ['boards', 'list', scope, search, teamFilter] as const,
   detail: (boardId: string) => ['boards', boardId] as const,
   dashboard: ['boards', 'dashboard'] as const,
 };
 
-export function useBoards(search = '') {
-  const { teamId, isPending } = useActiveTeam();
+/**
+ * Boards for the current context: the active team's, or the user's own. In the admin-only
+ * "All teams" scope, every board (optionally narrowed to one team or `PERSONAL_TEAM_FILTER`).
+ */
+export function useBoards(search = '', teamFilter?: string) {
+  const { teamId, allTeams, isPending } = useActiveTeam();
 
   return useQuery({
-    queryKey: keys.list(teamId, search),
+    queryKey: keys.list(
+      allTeams ? ALL_TEAMS_SCOPE : teamId,
+      search,
+      allTeams ? teamFilter : undefined,
+    ),
     queryFn: () =>
-      api.get<PageResult<BoardSummary>>(teamId ? `/teams/${teamId}/boards` : '/boards', {
-        search,
-        pageSize: 100,
-      }),
+      allTeams
+        ? api.get<PageResult<BoardSummary>>('/admin/boards', {
+            search,
+            pageSize: 100,
+            orderBy: 'name',
+            ...(teamFilter && { teamId: teamFilter }),
+          })
+        : api.get<PageResult<BoardSummary>>(teamId ? `/teams/${teamId}/boards` : '/boards', {
+            search,
+            pageSize: 100,
+          }),
     enabled: !isPending,
   });
 }
