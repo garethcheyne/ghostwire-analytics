@@ -11,7 +11,10 @@
  */
 import { z } from 'zod';
 import { log } from '@/lib/logger';
-import { appUrl, escapeHtml, isEmailConfigured, sendEmail } from '@/lib/notify';
+import { appUrl, isEmailConfigured, sendEmail } from '@/lib/notify';
+import type { ReportEmailInput } from '@/lib/reports/email';
+import { MAX_REPORT_HTML } from '@/lib/reports/rich-text';
+import type { TrafficReportData } from '@/lib/reports/traffic-data';
 import prisma from '@/lib/prisma';
 import { sqlTimezone } from '@/lib/sql-safe';
 
@@ -258,13 +261,16 @@ function localDate(date: Date, timeZone: string) {
   return `${p.year}-${String(p.month + 1).padStart(2, '0')}-${String(p.day).padStart(2, '0')}`;
 }
 
-/** Renders the traffic report PDF for a website and period (local midnights in the zone). */
-export async function renderScheduledReport(
+/**
+ * The figures for a website and period (local midnights in the zone), loaded once and shared by
+ * the PDF and the email.
+ */
+export async function loadScheduledReport(
   website: { id: string; name: string },
   period: Pick<ReportPeriod, 'start' | 'end'>,
   timeZone: string,
 ) {
-  const [{ getQueryFilters }, { renderTrafficReportPdf, reportFilename }] = await Promise.all([
+  const [{ getQueryFilters }, { loadTrafficReportData, reportFilename }] = await Promise.all([
     import('@/lib/request'),
     import('@/lib/reports/render'),
   ]);
@@ -278,13 +284,41 @@ export async function renderScheduledReport(
     },
     website.id,
   );
-  const label = periodLabel(period.start, endInclusive, timeZone);
-  const pdf = await renderTrafficReportPdf(website, filters, label);
 
   return {
-    pdf,
-    label,
+    data: await loadTrafficReportData(website.id, filters),
+    label: periodLabel(period.start, endInclusive, timeZone),
     filename: reportFilename(website.name, localDate(period.start, timeZone)),
+  };
+}
+
+/** Renders the traffic report PDF for a website and period, with the figures behind it. */
+export async function renderScheduledReport(
+  website: { id: string; name: string },
+  period: Pick<ReportPeriod, 'start' | 'end'>,
+  timeZone: string,
+) {
+  const report = await loadScheduledReport(website, period, timeZone);
+  const { renderTrafficReportPdfFromData } = await import('@/lib/reports/render');
+  const pdf = await renderTrafficReportPdfFromData(website, report.data, report.label);
+  return { ...report, pdf };
+}
+
+/** What every report email is built from, apart from the logo. */
+export async function reportEmailInput(
+  website: { id: string; name: string; reportEmailHtml?: string | null },
+  report: { data: TrafficReportData; label: string; filename: string },
+  frequency: string,
+): Promise<ReportEmailInput> {
+  const { headlineFigures } = await import('@/lib/reports/headline');
+  return {
+    siteName: website.name,
+    frequency,
+    period: report.label,
+    figures: headlineFigures(report.data),
+    html: website.reportEmailHtml ?? null,
+    dashboardUrl: appUrl(`/websites/${website.id}`),
+    attachmentName: report.filename,
   };
 }
 
@@ -301,29 +335,37 @@ export async function sendScheduledReport(
 ) {
   const website = await prisma.client.website.findUnique({
     where: { id: schedule.websiteId },
-    select: { id: true, name: true, deletedAt: true },
+    select: { id: true, name: true, deletedAt: true, reportEmailHtml: true },
   });
   if (!website || website.deletedAt) throw new Error('The website no longer exists.');
   if (!schedule.recipients.length) throw new Error('The schedule has no recipients.');
 
-  const { pdf, label, filename } = await renderScheduledReport(website, period, schedule.timeZone);
-  const link = appUrl(`/websites/${website.id}`);
-  const kind = schedule.frequency === 'monthly' ? 'Monthly' : 'Weekly';
+  const report = await renderScheduledReport(website, period, schedule.timeZone);
+  const [{ buildReportEmail, EMAIL_LOGO_CID, EMAIL_LOGO_FILE }, { ghostwireEmailLogo }] =
+    await Promise.all([import('@/lib/reports/email'), import('@/lib/reports/brand')]);
 
-  await sendEmail(schedule.recipients, `${website.name} traffic report: ${label}`, {
-    text: [
-      `${kind} traffic report for ${website.name}, ${label}.`,
-      'The report is attached as a PDF.',
-      ...(link ? ['', link] : []),
-    ].join('\n'),
-    html: `<div style="font-family:system-ui,sans-serif;font-size:14px;color:#0f172a">
-<p style="margin:0 0 8px"><b>${kind} traffic report for ${escapeHtml(website.name)}</b>, ${escapeHtml(label)}.</p>
-<p style="margin:0 0 12px">The report is attached as a PDF.</p>
-${link ? `<a href="${escapeHtml(link)}" style="color:#0ea5e9">Open in Ghostwire Analytics</a>` : ''}
-</div>`,
-    attachments: [{ filename, content: pdf }],
+  // The logo travels inline with the email (Resend and SMTP both support cid: images), so it
+  // shows without the client fetching anything; failing that, the wordmark stands alone.
+  const logo = ghostwireEmailLogo();
+  const input = await reportEmailInput(website, report, schedule.frequency);
+  const email = buildReportEmail({ ...input, ...(logo && { logoSrc: `cid:${EMAIL_LOGO_CID}` }) });
+
+  await sendEmail(schedule.recipients, email.subject, {
+    text: email.text,
+    html: email.html,
+    attachments: [
+      { filename: report.filename, content: report.pdf },
+      ...(logo
+        ? [{ filename: EMAIL_LOGO_FILE, content: logo, contentId: EMAIL_LOGO_CID, contentType: 'image/png' }]
+        : []),
+    ],
   });
 }
+
+/** What the settings page sends to save a site's email message. */
+export const reportMessageSchema = z.object({
+  html: z.string().max(MAX_REPORT_HTML, { message: 'The message is too long.' }).nullable(),
+});
 
 /**
  * Claims a period for a schedule: a single conditional UPDATE, so of several containers (or a

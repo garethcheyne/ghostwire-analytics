@@ -1,10 +1,11 @@
 'use client';
 import { format, formatDistanceToNowStrict } from 'date-fns';
-import { CalendarClock, Download, Mail, Pencil, Plus, Send, Trash2 } from 'lucide-react';
+import { CalendarClock, Download, Eye, Mail, Pencil, Plus, Send, Trash2 } from 'lucide-react';
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { QueryError } from '@/components/query-error';
+import { RichTextEditor } from '@/components/rich-text-editor';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import {
   AlertDialog,
@@ -56,6 +57,7 @@ import {
 import { Skeleton } from '@/components/ui/skeleton';
 import { Spinner } from '@/components/ui/spinner';
 import { Switch } from '@/components/ui/switch';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import {
   type ReportSchedule,
@@ -63,7 +65,9 @@ import {
   type ScheduleFrequency,
   reportPreviewUrl,
   useDeleteReportSchedule,
+  useReportEmailPreview,
   useReportSchedules,
+  useSaveReportMessage,
   useSaveReportSchedule,
   useSendReportNow,
 } from '@/hooks/queries/report-schedules';
@@ -141,6 +145,156 @@ function PreviewButton({
       {pending ? <Spinner data-icon="inline-start" /> : <Download data-icon="inline-start" />}
       Download preview
     </Button>
+  );
+}
+
+/**
+ * The email a schedule would send, shown in a sandboxed frame: no scripts, no same-origin access,
+ * links open in a new tab. `html` previews an unsaved message.
+ */
+function EmailPreviewDialog({
+  open,
+  onOpenChange,
+  input,
+  html,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  input: Pick<ReportSchedule, 'frequency' | 'timeZone'>;
+  html?: string | null;
+}) {
+  const { id: websiteId } = useCurrentWebsite();
+  const { data, error, isPending } = useReportEmailPreview(
+    websiteId,
+    { frequency: input.frequency, timeZone: input.timeZone, ...(html !== undefined && { html }) },
+    open,
+  );
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="flex max-h-[90vh] flex-col sm:max-w-3xl">
+        <DialogHeader>
+          <DialogTitle>Email preview</DialogTitle>
+          <DialogDescription>
+            {FREQUENCIES[input.frequency].label} report for the latest finished period, as recipients
+            will see it. The PDF is attached to the real email.
+          </DialogDescription>
+        </DialogHeader>
+        {error ? (
+          <QueryError error={error} />
+        ) : isPending || !data ? (
+          <Skeleton className="h-[60vh] w-full" />
+        ) : (
+          <Tabs defaultValue="html" className="flex min-h-0 flex-1 flex-col gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="min-w-0 truncate text-sm">
+                <span className="text-muted-foreground">Subject: </span>
+                {data.subject}
+              </p>
+              <TabsList>
+                <TabsTrigger value="html">Email</TabsTrigger>
+                <TabsTrigger value="text">Plain text</TabsTrigger>
+              </TabsList>
+            </div>
+            <TabsContent value="html" className="min-h-0 flex-1">
+              <iframe
+                title="Email preview"
+                srcDoc={data.html}
+                sandbox="allow-popups allow-popups-to-escape-sandbox"
+                className="h-[60vh] w-full rounded-md border bg-white"
+              />
+            </TabsContent>
+            <TabsContent value="text" className="min-h-0 flex-1">
+              <pre className="h-[60vh] overflow-auto rounded-md border bg-muted/40 p-4 font-mono text-xs whitespace-pre-wrap">
+                {data.text}
+              </pre>
+            </TabsContent>
+          </Tabs>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function EmailPreviewButton({
+  input,
+  html,
+  size = 'sm',
+}: {
+  input: Pick<ReportSchedule, 'frequency' | 'timeZone'>;
+  html?: string | null;
+  size?: 'sm' | 'default';
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Button type="button" variant="outline" size={size} onClick={() => setOpen(true)}>
+        <Eye data-icon="inline-start" />
+        Preview email
+      </Button>
+      {open && <EmailPreviewDialog open={open} onOpenChange={setOpen} input={input} html={html} />}
+    </>
+  );
+}
+
+/** The site's email message: rich text, at the top of every report email. */
+function ReportMessageCard({
+  saved,
+  previewInput,
+}: {
+  saved: string | null;
+  previewInput: Pick<ReportSchedule, 'frequency' | 'timeZone'>;
+}) {
+  const { id: websiteId } = useCurrentWebsite();
+  const save = useSaveReportMessage(websiteId);
+  const [html, setHtml] = useState(saved ?? '');
+
+  const dirty = html !== (saved ?? '');
+
+  async function handleSave() {
+    try {
+      const result = await save.mutateAsync(html.trim() ? html : null);
+      setHtml(result.message ?? '');
+      toast.success(result.message ? 'Message saved' : 'Message removed');
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Could not save the message.');
+    }
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Email message</CardTitle>
+        <CardDescription>
+          Your own words for whoever gets this site&apos;s reports: a summary, highlights, what to
+          look at.
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        <FieldGroup>
+          <Field>
+            <FieldLabel htmlFor="report-message">Message</FieldLabel>
+            <RichTextEditor
+              id="report-message"
+              value={html}
+              onChange={setHtml}
+              aria-describedby="report-message-help"
+            />
+            <FieldDescription id="report-message-help">
+              Shown at the top of every report email for this site, above the headline figures. Links
+              open in a new tab; scripts, frames and unsupported styles are removed when you save.
+            </FieldDescription>
+          </Field>
+          <div className="flex flex-wrap justify-end gap-2">
+            <EmailPreviewButton input={previewInput} html={html.trim() ? html : null} size="default" />
+            <Button onClick={handleSave} disabled={!dirty || save.isPending}>
+              {save.isPending && <Spinner data-icon="inline-start" />}
+              Save message
+            </Button>
+          </div>
+        </FieldGroup>
+      </CardContent>
+    </Card>
   );
 }
 
@@ -390,6 +544,7 @@ function ScheduleRow({ schedule, emailConfigured }: { schedule: ReportSchedule; 
           Send now
         </Button>
         <PreviewButton input={schedule} />
+        <EmailPreviewButton input={schedule} />
         <Button variant="ghost" size="icon" aria-label="Edit schedule" onClick={() => setEditing(true)}>
           <Pencil />
         </Button>
@@ -431,6 +586,7 @@ function ScheduleRow({ schedule, emailConfigured }: { schedule: ReportSchedule; 
 /** Website settings → Scheduled reports: the traffic PDF emailed weekly or monthly. */
 export function ReportScheduleSettings() {
   const { id: websiteId, canUpdate } = useCurrentWebsite();
+  const viewerZone = useTimezone();
   const { data, isPending, error } = useReportSchedules(websiteId, canUpdate);
   const [adding, setAdding] = useState(false);
 
@@ -466,6 +622,14 @@ export function ReportScheduleSettings() {
           </AlertDescription>
         </Alert>
       )}
+      {/* Keyed on the saved HTML: a save comes back sanitized, and the editor shows what was kept. */}
+      <ReportMessageCard
+        key={data.message ?? ''}
+        saved={data.message}
+        previewInput={
+          data.data[0] ?? { frequency: 'weekly', timeZone: viewerZone }
+        }
+      />
       <Card>
         <CardHeader>
           <CardTitle>Scheduled reports</CardTitle>

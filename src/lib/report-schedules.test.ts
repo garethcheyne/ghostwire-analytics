@@ -22,7 +22,12 @@ const client = {
     }),
   },
   website: {
-    findUnique: vi.fn(async () => ({ id: 'w1', name: 'Shop', deletedAt: null })),
+    findUnique: vi.fn(async () => ({
+      id: 'w1',
+      name: 'Shop',
+      deletedAt: null,
+      reportEmailHtml: '<h2>Big week</h2><p>Sales <strong>up</strong>.</p><script>alert(1)</script>',
+    })),
   },
 };
 
@@ -33,7 +38,8 @@ vi.mock('@/lib/prisma', () => ({ default: { client } }));
 vi.mock('@/lib/logger', () => ({ log: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
 vi.mock('@/lib/notify', () => ({
   appUrl: (path = '') => `https://gw.example.com${path}`,
-  escapeHtml: (value: string) => value.replace(/</g, '&lt;'),
+  escapeHtml: (value: string) =>
+    value.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!),
   isEmailConfigured,
   sendEmail,
 }));
@@ -45,8 +51,20 @@ vi.mock('@/lib/request', () => ({
     unit: 'day',
   })),
 }));
+const reportData = {
+  visitors: 1200,
+  views: 3400,
+  visits: 1500,
+  bounceRate: 0.4,
+  visitTime: 95,
+  previous: { visitors: 1000, views: 3400, visits: 1600, bounceRate: 0.5 },
+};
+const loadTrafficReportData = vi.fn(async (..._args: any[]) => reportData);
+const renderTrafficReportPdfFromData = vi.fn(async (..._args: any[]) => Buffer.from('%PDF'));
+vi.mock('@/lib/reports/brand', () => ({ ghostwireEmailLogo: () => Buffer.from('png') }));
 vi.mock('@/lib/reports/render', () => ({
-  renderTrafficReportPdf: vi.fn(async () => Buffer.from('%PDF')),
+  loadTrafficReportData,
+  renderTrafficReportPdfFromData,
   reportFilename: (name: string, day: string) => `${name.toLowerCase()}-traffic-${day}.pdf`,
 }));
 
@@ -274,12 +292,41 @@ describe('sending', () => {
     expect(subject).toBe('Shop traffic report: 23 November – 29 November 2026');
     expect(content.attachments).toEqual([
       { filename: 'shop-traffic-2026-11-23.pdf', content: Buffer.from('%PDF') },
+      {
+        filename: 'logo-email.png',
+        content: Buffer.from('png'),
+        contentId: 'ghostwire-logo',
+        contentType: 'image/png',
+      },
     ]);
     expect(rows[0]).toMatchObject({
       lastPeriodStart: at('2026-11-23T00:00:00Z'),
       lastSentAt: now,
       lastError: null,
     });
+  });
+
+  it('builds the branded email from the same figures as the PDF, with the site message', async () => {
+    rows.push(schedule());
+    await runReportSchedules(at('2026-11-30T07:10:00Z'));
+
+    // Loaded once, and the PDF rendered from those same figures.
+    expect(loadTrafficReportData).toHaveBeenCalledTimes(1);
+    expect(renderTrafficReportPdfFromData.mock.calls[0][1]).toBe(reportData);
+
+    const [, , content] = sendEmail.mock.calls[0] as any[];
+    expect(content.html).toContain('src="cid:ghostwire-logo"');
+    expect(content.html).toContain('WEEKLY TRAFFIC REPORT');
+    expect(content.html).toContain('Big week</h2>');
+    expect(content.html).not.toContain('<script');
+    expect(content.html).toContain('1,200');
+    expect(content.html).toContain('+20%');
+    expect(content.html).toContain('href="https://gw.example.com/websites/w1"');
+    expect(content.html).toContain('scheduled report list for Shop');
+    expect(content.text).toContain('Big week');
+    expect(content.text).toContain('Visitors:     1,200 (+20%)');
+    expect(content.text).toContain('Bounce rate:  40% (-20%)');
+    expect(content.text).toContain('Open dashboard: https://gw.example.com/websites/w1');
   });
 
   it('several containers running at once send it once, and a restart sends nothing more', async () => {

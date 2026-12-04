@@ -29,7 +29,7 @@ export function useReportSchedules(websiteId: string, enabled = true) {
   return useQuery({
     queryKey: key(websiteId),
     queryFn: () =>
-      api.get<{ data: ReportSchedule[]; emailConfigured: boolean }>(
+      api.get<{ data: ReportSchedule[]; emailConfigured: boolean; message: string | null }>(
         `/websites/${websiteId}/report-schedules`,
       ),
     enabled,
@@ -80,4 +80,42 @@ export function reportPreviewUrl(
 ) {
   const query = new URLSearchParams({ frequency: input.frequency, timeZone: input.timeZone });
   return `/api/websites/${websiteId}/report-schedules/preview?${query}`;
+}
+
+/** Saves the site's report email message (HTML; the server sanitizes it and returns what it kept). */
+export function useSaveReportMessage(websiteId: string) {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (html: string | null) =>
+      api.post<{ message: string | null }>(`/websites/${websiteId}/report-schedules/message`, {
+        html,
+      }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: key(websiteId) }),
+  });
+}
+
+export interface ReportEmailPreview {
+  subject: string;
+  html: string;
+  text: string;
+}
+
+/**
+ * The email a schedule would send now. `html` previews an unsaved draft of the message; left out,
+ * the saved one is used.
+ */
+export function useReportEmailPreview(
+  websiteId: string,
+  input: Pick<ReportSchedule, 'frequency' | 'timeZone'> & { html?: string | null },
+  enabled: boolean,
+) {
+  return useQuery({
+    queryKey: ['report-email-preview', websiteId, input] as const,
+    queryFn: () =>
+      api.post<ReportEmailPreview>(`/websites/${websiteId}/report-schedules/email-preview`, input),
+    enabled,
+    staleTime: 0,
+    gcTime: 0,
+  });
 }

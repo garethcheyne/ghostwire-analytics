@@ -15,7 +15,10 @@ const stored = {
 };
 
 const client = {
-  website: { findUnique: vi.fn(async () => ({ id: 'w1' })) },
+  website: {
+    findUnique: vi.fn(async (..._args: any[]) => ({ id: 'w1', reportEmailHtml: '<p>Saved</p>' })),
+    update: vi.fn(async ({ data }: any) => ({ id: 'w1', ...data })),
+  },
   websiteReportSchedule: {
     findMany: vi.fn(async () => [stored]),
     findFirst: vi.fn(async () => stored),
@@ -32,14 +35,31 @@ vi.mock('@/lib/logger', () => ({ log: { info: vi.fn(), warn: vi.fn(), error: vi.
 vi.mock('@/lib/audit', () => ({ audit: vi.fn() }));
 vi.mock('@/lib/auth', () => ({ checkAuth: vi.fn() }));
 vi.mock('@/permissions', () => ({ canUpdateWebsite: vi.fn() }));
-vi.mock('@/queries/prisma', () => ({ getWebsite: vi.fn(async () => ({ id: 'w1', name: 'Shop' })) }));
-vi.mock('@/lib/notify', () => ({
+vi.mock('@/queries/prisma', () => ({
+  getWebsite: vi.fn(async () => ({ id: 'w1', name: 'Shop', reportEmailHtml: '<p>Saved message</p>' })),
+}));
+vi.mock('@/lib/notify', async importOriginal => ({
+  escapeHtml: (await importOriginal<typeof import('@/lib/notify')>()).escapeHtml,
+  appUrl: (path = '') => `https://gw.example.com${path}`,
   EMAIL_NOT_CONFIGURED: 'Email is not set up.',
   isEmailConfigured: vi.fn(async () => true),
 }));
+vi.mock('@/lib/reports/brand', () => ({ ghostwireEmailLogo: () => Buffer.from('png') }));
 vi.mock('@/lib/report-schedules', async importOriginal => ({
   ...(await importOriginal<typeof import('@/lib/report-schedules')>()),
   sendScheduledReport: vi.fn(async () => {}),
+  loadScheduledReport: vi.fn(async () => ({
+    data: {
+      visitors: 10,
+      views: 20,
+      visits: 12,
+      bounceRate: 0.5,
+      visitTime: 30,
+      previous: { visitors: 5, views: 20, visits: 12, bounceRate: 0.5 },
+    },
+    label: '23 November – 29 November 2026',
+    filename: 'shop-traffic-2026-11-23.pdf',
+  })),
   renderScheduledReport: vi.fn(async () => ({
     pdf: Buffer.from('%PDF'),
     label: 'x',
@@ -54,6 +74,9 @@ const list = await import('./route');
 const item = await import('./[scheduleId]/route');
 const send = await import('./[scheduleId]/send/route');
 const preview = await import('./preview/route');
+const message = await import('./message/route');
+const emailPreview = await import('./email-preview/route');
+const { audit } = await import('@/lib/audit');
 
 const params = Promise.resolve({ websiteId: 'w1' });
 const itemParams = Promise.resolve({ websiteId: 'w1', scheduleId: 's1' });
@@ -91,9 +114,12 @@ describe('report schedule routes', () => {
         request('GET', undefined, 'http://localhost/api/websites/w1/report-schedules/preview?frequency=weekly&timeZone=UTC'),
         { params },
       ),
+      message.POST(request('POST', { html: '<p>x</p>' }), { params }),
+      emailPreview.POST(request('POST', { frequency: 'weekly', timeZone: 'UTC' }), { params }),
     ]);
 
-    expect(responses.map(r => r.status)).toEqual([401, 401, 401, 401, 401, 401]);
+    expect(responses.map(r => r.status)).toEqual([401, 401, 401, 401, 401, 401, 401, 401]);
+    expect(client.website.update).not.toHaveBeenCalled();
     expect(vi.mocked(canUpdateWebsite)).toHaveBeenCalledWith(expect.anything(), 'w1');
     expect(client.websiteReportSchedule.create).not.toHaveBeenCalled();
     expect(client.websiteReportSchedule.update).not.toHaveBeenCalled();
@@ -193,5 +219,80 @@ describe('report schedule routes', () => {
       { params },
     );
     expect(response.status).toBe(400);
+  });
+
+  it('lists the saved email message with the schedules', async () => {
+    const body = await (await list.GET(request('GET'), { params })).json();
+    expect(body.message).toBe('<p>Saved</p>');
+  });
+
+  it('saves the email message sanitized, and audits it', async () => {
+    const response = await message.POST(
+      request('POST', {
+        html: '<h2>Hi</h2><p onclick="x()">Read <a href="javascript:alert(1)">this</a></p><script>alert(1)</script>',
+      }),
+      { params },
+    );
+    expect(response.status).toBe(200);
+    const saved = '<h2>Hi</h2><p>Read <a target="_blank" rel="noopener noreferrer">this</a></p>';
+    expect(await response.json()).toEqual({ message: saved });
+    expect(client.website.update).toHaveBeenCalledWith({
+      where: { id: 'w1' },
+      data: { reportEmailHtml: saved },
+    });
+    expect(vi.mocked(audit)).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      expect.objectContaining({ action: 'report_schedule.message', websiteId: 'w1' }),
+    );
+  });
+
+  it('stores an empty message as null', async () => {
+    const response = await message.POST(request('POST', { html: '<p></p>' }), { params });
+    expect(await response.json()).toEqual({ message: null });
+    expect((client.website.update.mock.calls[0][0] as any).data).toEqual({ reportEmailHtml: null });
+
+    await message.POST(request('POST', { html: null }), { params });
+    expect((client.website.update.mock.calls[1][0] as any).data).toEqual({ reportEmailHtml: null });
+  });
+
+  it('validates the message', async () => {
+    const tooLong = await message.POST(request('POST', { html: 'x'.repeat(20_001) }), { params });
+    expect(tooLong.status).toBe(400);
+    const wrongType = await message.POST(request('POST', { html: 42 }), { params });
+    expect(wrongType.status).toBe(400);
+    const missing = await message.POST(request('POST', {}), { params });
+    expect(missing.status).toBe(400);
+    expect(client.website.update).not.toHaveBeenCalled();
+  });
+
+  it('404s the message for a website that does not exist', async () => {
+    client.website.findUnique.mockResolvedValueOnce(null as any);
+    expect((await message.POST(request('POST', { html: '<p>x</p>' }), { params })).status).toBe(404);
+  });
+
+  it('previews the email with the saved message, or a draft', async () => {
+    const saved = await emailPreview.POST(
+      request('POST', { frequency: 'weekly', timeZone: 'Pacific/Auckland' }),
+      { params },
+    );
+    expect(saved.status).toBe(200);
+    const body = await saved.json();
+    expect(body.subject).toBe('Shop traffic report: 23 November – 29 November 2026');
+    expect(body.html).toContain('Saved message');
+    expect(body.html).toContain('src="data:image/png;base64,');
+    expect(body.html).toContain('+100%');
+    expect(body.text).toContain('Saved message');
+
+    const draft = await (
+      await emailPreview.POST(
+        request('POST', { frequency: 'monthly', timeZone: 'UTC', html: '<p>Draft</p><script>x()</script>' }),
+        { params },
+      )
+    ).json();
+    expect(draft.html).toContain('Draft');
+    expect(draft.html).not.toContain('Saved message');
+    expect(draft.html).not.toContain('<script');
+    expect(draft.html).toContain('MONTHLY TRAFFIC REPORT');
   });
 });

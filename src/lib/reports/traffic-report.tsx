@@ -24,41 +24,11 @@ import {
   type Tile,
 } from './template';
 import type { TrafficReportData } from './traffic-data';
+import { formatNumber, formatPercent, headlineFigures } from './headline';
 
-const number = (value: number) => Math.round(value).toLocaleString('en-GB');
+const number = formatNumber;
 
-const percent = (value: number) => `${Math.round(value * 100)}%`;
-
-function duration(seconds: number) {
-  const total = Math.round(seconds);
-  const minutes = Math.floor(total / 60);
-  return minutes ? `${minutes}m ${total % 60}s` : `${total}s`;
-}
-
-/**
- * The change against the previous period, and whether that change is good
- * news. Returned together because "down 12%" is an improvement for bounce rate
- * and a problem for visitors — the arrow has to know which measure it is on.
- */
-function delta(
-  current: number,
-  previous: number,
-  { lowerIsBetter = false }: { lowerIsBetter?: boolean } = {},
-): Pick<Tile, 'delta' | 'direction'> {
-  if (!previous) {
-    return current ? { delta: 'no comparison', direction: 'flat' } : {};
-  }
-
-  const change = Math.round(((current - previous) / previous) * 100);
-  if (change === 0) return { delta: 'level on last period', direction: 'flat' };
-
-  const better = lowerIsBetter ? change < 0 : change > 0;
-
-  return {
-    delta: `${change > 0 ? '+' : ''}${change}% on last period`,
-    direction: better ? 'up' : 'down',
-  };
-}
+const percent = formatPercent;
 
 /**
  * Core Web Vitals against Google's published bands: good / needs improvement /
@@ -103,21 +73,13 @@ export interface TrafficReportProps {
 }
 
 export function TrafficReport({ meta, data }: TrafficReportProps) {
-  const headline: Tile[] = [
-    {
-      label: 'Visitors',
-      value: number(data.visitors),
-      ...delta(data.visitors, data.previous.visitors),
-    },
-    { label: 'Page views', value: number(data.views), ...delta(data.views, data.previous.views) },
-    { label: 'Visits', value: number(data.visits), ...delta(data.visits, data.previous.visits) },
-    {
-      label: 'Bounce rate',
-      value: percent(data.bounceRate),
-      ...delta(data.bounceRate, data.previous.bounceRate, { lowerIsBetter: true }),
-    },
-    { label: 'Avg. visit', value: duration(data.visitTime) },
-  ];
+  // Shared with the report email, so both show the same figures and changes.
+  const headline: Tile[] = headlineFigures(data).map(({ label, value, delta, direction }) => ({
+    label,
+    value,
+    ...(delta !== undefined && { delta }),
+    ...(direction !== undefined && { direction }),
+  }));
 
   const viewsPerVisit = data.visits ? data.views / data.visits : 0;
   const change = data.previous.visitors

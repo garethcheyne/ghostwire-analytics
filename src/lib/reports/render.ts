@@ -4,7 +4,7 @@
 import { type DocumentProps, renderToBuffer } from '@react-pdf/renderer';
 import { createElement, type ReactElement } from 'react';
 import type { QueryFilters } from '@/lib/types';
-import { getTrafficReportData } from './traffic-data';
+import { getTrafficReportData, type TrafficReportData } from './traffic-data';
 import { TrafficReport } from './traffic-report';
 
 export function slugify(name: string) {
@@ -22,14 +22,11 @@ export function reportFilename(siteName: string, startDay: string) {
 }
 
 /**
- * The PDF for a period (`filters.startDate`/`endDate` set), compared with the period of the same
- * length immediately before it, so "on last period" means the same thing whatever the range.
+ * The figures for a period (`filters.startDate`/`endDate` set), compared with the period of the
+ * same length immediately before it, so "on last period" means the same thing whatever the range.
+ * Loaded once and shared by the PDF and the report email.
  */
-export async function renderTrafficReportPdf(
-  website: { id: string; name: string },
-  filters: QueryFilters,
-  period: string,
-) {
+export async function loadTrafficReportData(websiteId: string, filters: QueryFilters) {
   const startDate = filters.startDate as Date;
   const endDate = filters.endDate as Date;
   const span = endDate.getTime() - startDate.getTime();
@@ -39,8 +36,15 @@ export async function renderTrafficReportPdf(
     endDate: new Date(startDate.getTime() - 1),
   };
 
-  const data = await getTrafficReportData(website.id, filters, previousFilters);
+  return getTrafficReportData(websiteId, filters, previousFilters);
+}
 
+/** The PDF for figures already loaded. */
+export async function renderTrafficReportPdfFromData(
+  website: { name: string },
+  data: TrafficReportData,
+  period: string,
+) {
   // The report renders a <Document>, but its own props are the report's, not
   // DocumentProps — react-pdf types the entry point by the element it expects
   // rather than by what the component accepts.
@@ -55,4 +59,14 @@ export async function renderTrafficReportPdf(
   }) as unknown as ReactElement<DocumentProps>;
 
   return renderToBuffer(document);
+}
+
+/** The PDF for a period: loads the figures, then renders them. */
+export async function renderTrafficReportPdf(
+  website: { id: string; name: string },
+  filters: QueryFilters,
+  period: string,
+) {
+  const data = await loadTrafficReportData(website.id, filters);
+  return renderTrafficReportPdfFromData(website, data, period);
 }

@@ -278,6 +278,10 @@ model Website {
   heatmapDays Int @default(14) @map("heatmap_days")
   errorDays   Int @default(14) @map("error_days")
 
+  // Scheduled reports: the owner's message for this site, rich text stored as sanitized HTML
+  // (src/lib/reports/rich-text.ts). The body of every report email (not shown on the PDF).
+  reportEmailHtml String? @map("report_email_html") @db.VarChar(20000)
+
   user                User?                @relation("user", fields: [userId], references: [id])
   createUser          User?                @relation("createUser", fields: [createdBy], references: [id])
   team                Organization?        @relation(fields: [teamId], references: [id])

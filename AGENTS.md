@@ -152,6 +152,15 @@ are not listed); add a package there if an install warns about ignored build scr
   conditional UPDATE on `last_period_start`, so containers and restarts never send a period twice, and a long
   outage sends only the latest period. New, re-enabled or re-zoned schedules start with the next period.
   Failed sends aren't retried (`last_error` shows on the page). Removed with the website, kept on reset.
+  The email itself (`src/lib/reports/email.ts`, pure functions) is branded like the PDF: light card with
+  the dark terminal header (a dark variant through `prefers-color-scheme` for clients that honour it),
+  the logo as an inline `cid:` attachment (`public/logo-email.png`), the site's own message, and the
+  headline figures from `headlineFigures()` (`src/lib/reports/headline.ts`, shared with the PDF tiles;
+  the data is loaded once for both). The message (`website.report_email_html`) is rich text from the
+  Tiptap editor in the Scheduled reports tab, sanitized with sanitize-html on save and again at render,
+  then given inline email styles (`src/lib/reports/rich-text.ts`); its plain text comes from html-to-text.
+  The PDF doesn't show it. `report-schedules/email-preview` returns `{ subject, html, text }` for a
+  sandboxed preview frame.
 - **Single sign-on** (`src/lib/sso.ts`): Better Auth `genericOAuth` provider `oidc` when `OIDC_DISCOVERY_URL` and
   `OIDC_CLIENT_ID` are set. Existing users link by email only when the provider marks it verified
   (`requireLocalEmailVerified: false`, provider not "trusted"); new users only with `OIDC_AUTO_CREATE=true`.
