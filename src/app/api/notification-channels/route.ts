@@ -2,7 +2,7 @@ import { audit } from '@/lib/audit';
 import { z } from 'zod';
 import { canManageChannel, channelSchema, serializeChannel } from '@/lib/channels';
 import { uuid } from '@/lib/crypto';
-import { isEmailConfigured } from '@/lib/notify';
+import { EMAIL_NOT_CONFIGURED, isEmailConfigured } from '@/lib/notify';
 import prisma from '@/lib/prisma';
 import { parseRequest } from '@/lib/request';
 import { badRequest, json, unauthorized } from '@/lib/response';
@@ -31,7 +31,7 @@ export async function GET(request: Request) {
     channels.map(async channel => serializeChannel(channel, await canManageChannel(auth, channel))),
   );
 
-  return json({ data, emailConfigured: isEmailConfigured() });
+  return json({ data, emailConfigured: await isEmailConfigured() });
 }
 
 export async function POST(request: Request) {
@@ -53,8 +53,8 @@ export async function POST(request: Request) {
     return badRequest({ message: 'Add the bot token from @BotFather.' });
   }
 
-  if (channel.type === 'email' && !isEmailConfigured()) {
-    return badRequest({ message: 'Email is not set up on this server (SMTP_URL and SMTP_FROM).' });
+  if (channel.type === 'email' && !(await isEmailConfigured())) {
+    return badRequest({ message: EMAIL_NOT_CONFIGURED });
   }
 
   const created = await prisma.client.notificationChannel.create({

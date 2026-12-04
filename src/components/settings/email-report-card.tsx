@@ -173,7 +173,7 @@ export function EmailReportCard() {
         <CardDescription>
           Visitors, views and errors for your websites against the period before, with top pages and
           sources.
-          {data && !data.emailConfigured && ' Needs SMTP on the server (SMTP_URL and SMTP_FROM).'}
+          {data && !data.emailConfigured && ' Needs email to be set up by an administrator (Administration → Settings).'}
         </CardDescription>
       </CardHeader>
       {data ? (

@@ -194,7 +194,7 @@ function ChannelDialog({
                         disabled={key === 'email' && !emailConfigured}
                       >
                         {CHANNEL_META[key].label}
-                        {key === 'email' && !emailConfigured && ' (set up SMTP first)'}
+                        {key === 'email' && !emailConfigured && ' (set up email first)'}
                       </SelectItem>
                     ))}
                   </SelectGroup>
@@ -482,7 +482,8 @@ export function NotificationsSettings() {
         <Alert>
           <Mail />
           <AlertDescription>
-            Email alerts need SMTP on the server: set SMTP_URL and SMTP_FROM.
+            Email alerts need email to be set up: an administrator adds a Resend API key in
+            Administration → Settings.
           </AlertDescription>
         </Alert>
       )}

@@ -266,6 +266,10 @@ export async function deleteWebsite(websiteId: string) {
         where: { websiteId },
       });
 
+      await tx.websiteReportSchedule.deleteMany({
+        where: { websiteId },
+      });
+
       await tx.release.deleteMany({
         where: { websiteId },
       });

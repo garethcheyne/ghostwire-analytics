@@ -1,7 +1,7 @@
 /*
  * Email reports: a weekly (Mondays) or monthly (on the 1st) summary per user of the websites they
  * can see: visitors, views, bounce rate and visit time against the period before, top pages and
- * sources, and errors. Sent after 07:00 UTC through SMTP (see lib/notify).
+ * sources, and errors. Sent after 07:00 UTC through Resend or SMTP (see lib/notify).
  */
 import { log } from '@/lib/logger';
 import { appUrl, isEmailConfigured, sendEmail } from '@/lib/notify';
@@ -228,7 +228,7 @@ export async function sendReport(
 
 /** Sends every report that's due; each is claimed first so only one instance sends it. */
 export async function runEmailReports(now = new Date()) {
-  if (!isEmailConfigured()) return;
+  if (!(await isEmailConfigured())) return;
 
   const reports = await prisma.client.emailReport.findMany();
 

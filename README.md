@@ -133,8 +133,14 @@ start (`config.auth_secret`, `config.auth_url`). `LOG_LEVEL=debug` adds more det
   `withGhostwire` so ad blockers don't drop it. Sites behind ghostwire-proxy can get the tracker
   without code changes: paste the snippet from **Settings → Tracking code → Add it through
   ghostwire-proxy** into the proxy host's Advanced config.
-- **Email** (optional): `SMTP_URL` and `SMTP_FROM` turn on email alert channels and the weekly or
-  monthly reports people choose under Settings → Notifications. `APP_URL` sets the links in them.
+- **Email** (optional): an administrator adds a [Resend](https://resend.com) API key and sender
+  address in **Administration → Settings → Email** (the key is stored encrypted with the app
+  secret, so changing `APP_SECRET`/`BETTER_AUTH_SECRET` means entering it again) and checks it
+  with **Send test email**. That turns on email alert channels, the weekly or monthly reports
+  people choose under Settings → Notifications, and **scheduled PDF reports**: in a website's
+  **Settings → Scheduled reports**, its owners (and admins) email the traffic report every Monday
+  or on the 1st, at a chosen hour and time zone, to any addresses. `APP_URL` sets the links in
+  emails. `SMTP_URL` and `SMTP_FROM` still work as a fallback while no Resend key is saved.
 - **App and push notifications**: on https, Ghostwire Analytics installs as an app (Install app
   in Chrome, Edge and Android; Share → Add to Home Screen on iPhone and iPad). Under **Settings →
   Notifications → This device**, turn on notifications on each phone or computer; that adds a

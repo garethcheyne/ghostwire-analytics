@@ -9,6 +9,7 @@ import { DataSettings } from './data-settings';
 import { GeneralSettings } from './general-settings';
 import { ErrorSettings } from './error-settings';
 import { RecordingSettings } from './recording-settings';
+import { ReportScheduleSettings } from './report-schedule-settings';
 import { SharingSettings } from './sharing-settings';
 import { TrackingCode } from './tracking-code';
 
@@ -18,6 +19,7 @@ const TABS = [
   { id: 'recording', label: 'Replays & heatmaps', content: RecordingSettings },
   { id: 'errors', label: 'Errors / Ingest', content: ErrorSettings },
   { id: 'alerts', label: 'Alerts', content: AlertSettings },
+  { id: 'reports', label: 'Scheduled reports', content: ReportScheduleSettings },
   { id: 'sharing', label: 'Sharing', content: SharingSettings },
   { id: 'data', label: 'Data', content: DataSettings },
 ] as const;

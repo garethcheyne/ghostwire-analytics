@@ -22,7 +22,7 @@ export async function GET(request: Request) {
     websiteIds: report?.websiteIds ?? [],
     lastSentAt: report?.lastSentAt ?? null,
     email: user?.email ?? null,
-    emailConfigured: isEmailConfigured(),
+    emailConfigured: await isEmailConfigured(),
   });
 }
 

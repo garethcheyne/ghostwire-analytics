@@ -1,16 +1,37 @@
 import { createHmac } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { sendNotification } from './notify';
+
+const emailSettings = { resendApiKey: null as string | null, from: null as string | null };
+
+vi.mock('@/lib/email-settings', () => ({
+  getEmailSettings: vi.fn(async () => emailSettings),
+  emailProvider: (settings: typeof emailSettings) =>
+    settings.resendApiKey && settings.from
+      ? 'resend'
+      : process.env.SMTP_URL && process.env.SMTP_FROM
+        ? 'smtp'
+        : null,
+}));
+
+const { isEmailConfigured, resendPayload, sendEmail, sendNotification, sendWithResend } =
+  await import('./notify');
 
 const fetchMock = vi.fn();
 
 beforeEach(() => {
+  emailSettings.resendApiKey = null;
+  emailSettings.from = null;
+  vi.stubEnv('SMTP_URL', '');
+  vi.stubEnv('SMTP_FROM', '');
   fetchMock.mockReset();
   fetchMock.mockImplementation(async () => new Response('ok'));
   vi.stubGlobal('fetch', fetchMock);
 });
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
 
 const notification = {
   event: 'error.new',
@@ -133,12 +154,114 @@ describe('sendNotification', () => {
     ).rejects.toThrow('400 Bad Request: Bad Request: chat not found');
   });
 
-  it('refuses email when SMTP is not set up', async () => {
+  it('refuses email when neither Resend nor SMTP is set up', async () => {
+    expect(await isEmailConfigured()).toBe(false);
     await expect(
       sendNotification(
         { id: '1', name: 'e', type: 'email', config: { emails: ['a@example.com'] } },
         notification,
       ),
-    ).rejects.toThrow('SMTP_URL');
+    ).rejects.toThrow('Administration → Settings');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('sends email alerts through Resend when a key is saved', async () => {
+    emailSettings.resendApiKey = 're_test_key';
+    emailSettings.from = 'Ghostwire <alerts@example.com>';
+    fetchMock.mockImplementation(async () => Response.json({ id: 'email-1' }));
+
+    expect(await isEmailConfigured()).toBe(true);
+    await sendNotification(
+      { id: '1', name: 'e', type: 'email', config: { emails: ['a@example.com'] } },
+      notification,
+    );
+
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe('https://api.resend.com/emails');
+    expect(init.method).toBe('POST');
+    expect(init.headers.authorization).toBe('Bearer re_test_key');
+    expect(sent()).toMatchObject({
+      from: 'Ghostwire <alerts@example.com>',
+      to: ['a@example.com'],
+      subject: notification.title,
+    });
+    expect(sent().html).toContain('Open in Ghostwire Analytics');
+    expect(sent()).not.toHaveProperty('attachments');
+  });
+});
+
+describe('Resend', () => {
+  it('builds the payload with base64 attachments', () => {
+    const pdf = Buffer.from('%PDF-1.7 fake report');
+    const payload = resendPayload('a@example.com', ['b@example.com', 'c@example.com'], 'Report', {
+      text: 'plain',
+      html: '<p>html</p>',
+      attachments: [{ filename: 'report.pdf', content: pdf }],
+    });
+
+    expect(payload).toEqual({
+      from: 'a@example.com',
+      to: ['b@example.com', 'c@example.com'],
+      subject: 'Report',
+      html: '<p>html</p>',
+      text: 'plain',
+      attachments: [{ filename: 'report.pdf', content: pdf.toString('base64') }],
+    });
+    expect(Buffer.from(payload.attachments![0].content, 'base64').toString()).toBe(
+      '%PDF-1.7 fake report',
+    );
+  });
+
+  it('accepts Uint8Array attachments (react-pdf buffers)', () => {
+    const payload = resendPayload('a@example.com', ['b@example.com'], 'R', {
+      text: '',
+      html: '',
+      attachments: [{ filename: 'r.pdf', content: new Uint8Array([1, 2, 3]) }],
+    });
+    expect(payload.attachments![0].content).toBe('AQID');
+  });
+
+  it("surfaces Resend's own error message", async () => {
+    fetchMock.mockImplementation(async () =>
+      Response.json(
+        {
+          statusCode: 403,
+          name: 'validation_error',
+          message: 'The example.com domain is not verified.',
+        },
+        { status: 403 },
+      ),
+    );
+
+    await expect(
+      sendWithResend('re_x', resendPayload('a@example.com', ['b@example.com'], 's', { text: '', html: '' })),
+    ).rejects.toThrow('Resend refused the email (403): The example.com domain is not verified.');
+  });
+
+  it('reports a status without a body, and network failures', async () => {
+    fetchMock.mockImplementationOnce(async () => new Response('', { status: 500 }));
+    const payload = resendPayload('a@example.com', ['b@example.com'], 's', { text: '', html: '' });
+    await expect(sendWithResend('re_x', payload)).rejects.toThrow('Resend refused the email (500)');
+
+    fetchMock.mockImplementationOnce(async () => {
+      throw new TypeError('fetch failed');
+    });
+    await expect(sendWithResend('re_x', payload)).rejects.toThrow('Could not reach Resend: fetch failed');
+  });
+
+  it('sendEmail passes attachments to Resend', async () => {
+    emailSettings.resendApiKey = 're_test_key';
+    emailSettings.from = 'reports@example.com';
+    fetchMock.mockImplementation(async () => Response.json({ id: 'email-2' }));
+
+    await sendEmail(['client@example.com'], 'Weekly report', {
+      text: 't',
+      html: 'h',
+      attachments: [{ filename: 'shop-traffic-2026-11-23.pdf', content: Buffer.from('pdf') }],
+    });
+
+    expect(sent().attachments).toEqual([
+      { filename: 'shop-traffic-2026-11-23.pdf', content: Buffer.from('pdf').toString('base64') },
+    ]);
   });
 });
