@@ -221,6 +221,22 @@ describe('Resend', () => {
     expect(payload.attachments![0].content).toBe('AQID');
   });
 
+  it('sends inline images with their content ID', () => {
+    const payload = resendPayload('a@example.com', ['b@example.com'], 'R', {
+      text: '',
+      html: '<img src="cid:logo">',
+      attachments: [
+        { filename: 'logo.png', content: Buffer.from('png'), contentId: 'logo', contentType: 'image/png' },
+      ],
+    });
+    expect(payload.attachments![0]).toEqual({
+      filename: 'logo.png',
+      content: Buffer.from('png').toString('base64'),
+      content_id: 'logo',
+      content_type: 'image/png',
+    });
+  });
+
   it("surfaces Resend's own error message", async () => {
     fetchMock.mockImplementation(async () =>
       Response.json(

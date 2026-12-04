@@ -22,14 +22,19 @@ export async function GET(request: Request, { params }: Params) {
   const { websiteId } = await params;
   if (!auth.user || !(await canUpdateWebsite(auth, websiteId))) return unauthorized();
 
-  const schedules = await prisma.client.websiteReportSchedule.findMany({
-    where: { websiteId },
-    orderBy: { createdAt: 'asc' },
-  });
+  const [schedules, website] = await Promise.all([
+    prisma.client.websiteReportSchedule.findMany({
+      where: { websiteId },
+      orderBy: { createdAt: 'asc' },
+    }),
+    prisma.client.website.findUnique({ where: { id: websiteId }, select: { reportEmailHtml: true } }),
+  ]);
 
   return json({
     data: schedules.map(schedule => serializeSchedule(schedule)),
     emailConfigured: await isEmailConfigured(),
+    // The site's email message (sanitized HTML), edited at the top of the tab.
+    message: website?.reportEmailHtml ?? null,
   });
 }
 

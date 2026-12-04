@@ -171,6 +171,13 @@ ${n.url ? `<a href="${escapeHtml(n.url)}" style="color:#0ea5e9">Open in Ghostwir
 export interface EmailAttachment {
   filename: string;
   content: Buffer | Uint8Array;
+  /**
+   * Makes it an inline attachment the HTML can show as `<img src="cid:<contentId>">` (both Resend,
+   * as `content_id`, and nodemailer, as `cid`, support this).
+   */
+  contentId?: string;
+  /** e.g. image/png; derived from the file name when left out. */
+  contentType?: string;
 }
 
 export interface EmailContent {
@@ -191,6 +198,8 @@ export function resendPayload(from: string, to: string[], subject: string, conte
       attachments: content.attachments.map(attachment => ({
         filename: attachment.filename,
         content: Buffer.from(attachment.content).toString('base64'),
+        ...(attachment.contentId && { content_id: attachment.contentId }),
+        ...(attachment.contentType && { content_type: attachment.contentType }),
       })),
     }),
   };
@@ -251,7 +260,12 @@ export async function sendEmail(to: string[], subject: string, content: EmailCon
       subject,
       ...rest,
       ...(attachments?.length && {
-        attachments: attachments.map(a => ({ filename: a.filename, content: Buffer.from(a.content) })),
+        attachments: attachments.map(a => ({
+          filename: a.filename,
+          content: Buffer.from(a.content),
+          ...(a.contentId && { cid: a.contentId }),
+          ...(a.contentType && { contentType: a.contentType }),
+        })),
       }),
     });
     return;

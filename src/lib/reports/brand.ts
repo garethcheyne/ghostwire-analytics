@@ -28,3 +28,21 @@ export function ghostwireLogo(): Buffer | null {
 
   return cached;
 }
+
+let cachedEmail: Buffer | null | undefined;
+
+/**
+ * The small logo (96×96, a few KB) sent inline with report emails, or null when it cannot be read
+ * (the email then shows the text wordmark alone).
+ */
+export function ghostwireEmailLogo(): Buffer | null {
+  if (cachedEmail !== undefined) return cachedEmail;
+
+  try {
+    cachedEmail = readFileSync(join(process.cwd(), 'public', 'logo-email.png'));
+  } catch {
+    cachedEmail = null;
+  }
+
+  return cachedEmail;
+}
