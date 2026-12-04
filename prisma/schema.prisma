@@ -285,6 +285,7 @@ model Website {
   heatmapEvents       HeatmapEvent[]
   errorGroups         ErrorGroup[]
   errorEvents         ErrorEvent[]
+  reportSchedules     WebsiteReportSchedule[]
 
   @@index([userId])
   @@index([teamId])
@@ -830,6 +831,32 @@ model EmailReport {
   updatedAt  DateTime? @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   @@map("email_report")
+}
+
+/// Scheduled PDF traffic reports for one website, emailed to any addresses (src/lib/report-schedules.ts).
+model WebsiteReportSchedule {
+  id              String    @id() @map("schedule_id") @db.Uuid
+  websiteId       String    @map("website_id") @db.Uuid
+  /// weekly (Mondays, previous Mon-Sun) | monthly (the 1st, previous calendar month)
+  frequency       String    @db.VarChar(20)
+  /// Local hour (0-23) in time_zone at which it is sent.
+  hour            Int       @default(7) @db.SmallInt
+  /// IANA time zone for the send hour and the period boundaries.
+  timeZone        String    @map("time_zone") @db.VarChar(64)
+  recipients      String[]  @db.VarChar(320)
+  enabled         Boolean   @default(true)
+  /// Start of the last period sent (or skipped on creation): claimed atomically so one container sends it once.
+  lastPeriodStart DateTime? @map("last_period_start") @db.Timestamptz(6)
+  lastSentAt      DateTime? @map("last_sent_at") @db.Timestamptz(6)
+  lastError       String?   @map("last_error") @db.VarChar(500)
+  createdBy       String?   @map("created_by") @db.Uuid
+  createdAt       DateTime? @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime? @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  website Website @relation(fields: [websiteId], references: [id], onDelete: Cascade)
+
+  @@index([websiteId])
+  @@map("website_report_schedule")
 }
 
 /// Rate-limit counters shared by every app container (RATE_LIMIT_STORE=postgres).

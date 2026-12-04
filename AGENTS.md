@@ -106,7 +106,7 @@ are not listed); add a package there if an install warns about ignored build scr
   Body sizes (`src/lib/body-limit.ts`, checked before parsing, chunked uploads read only up to the limit):
   `/api/send` 128 KB, `/api/batch` 5 MB, `/api/errors` 256 KB, `/api/record` 1 MB, `/v1/*` 10 MB.
 - **Alerts** (`src/lib/alerts.ts`, delivery in `src/lib/notify.ts`): channels (`notification_channel`, per user or
-  team: email via SMTP_URL, Slack, Discord, Telegram, signed webhooks; secrets and bot tokens in config.secret) and one `alert_rule` per type per website.
+  team: email, Slack, Discord, Telegram, signed webhooks; secrets and bot tokens in config.secret) and one `alert_rule` per type per website.
   `error.new`/`error.regression` fire from the ingest routes via `afterResponse()` (Next `after`), using the
   `isNew`/`regressed` flags `saveError` returns; `error.spike`/`traffic.drop` run every 5 minutes. Rules are
   claimed through `last_triggered_at` so several containers don't double-send. Deliveries go to `alert_log`.
@@ -132,9 +132,22 @@ are not listed); add a package there if an install warns about ignored build scr
   actions; Better Auth activity (sign-ins incl. failures and SSO, 2FA, passwords, API keys, admin and team
   endpoints) is recorded by the `hooks.after` middleware in `better-auth.ts`. Secrets are redacted by key name.
   Admin-only page at `/admin/audit`. Route tests that load `@/lib/audit` must mock it (it imports Prisma).
+- **Email delivery** (`sendEmail` in `src/lib/notify.ts`): through the Resend HTTP API (`fetch`, no SDK) with
+  the API key and sender saved in Administration → Settings (`src/lib/email-settings.ts`, app setting
+  `email_settings`, key encrypted with `secret()` and cached for a minute on `globalThis`, cleared on save).
+  The admin API returns only `apiKeySet` and a masked hint, never the key. `SMTP_URL`/`SMTP_FROM` are a
+  fallback used only while no Resend key is saved. `isEmailConfigured()` is async (it reads the setting).
 - **Email reports** (`email_report`, `src/lib/email-reports.ts`): weekly (Mondays) or monthly (the 1st) after
   07:00 UTC, checked hourly and claimed via `last_sent_at`. Periods use UTC arithmetic (date-fns would shift
   across daylight saving).
+- **Scheduled PDF reports** (`website_report_schedule`, `src/lib/report-schedules.ts`, UI in website Settings →
+  Scheduled reports, routes `/api/websites/[id]/report-schedules/*` behind `canUpdateWebsite`): the traffic PDF
+  (`src/lib/reports/render.ts`, shared with the download route) emailed as an attachment to up to 20 addresses,
+  weekly (Monday, previous Mon–Sun) or monthly (the 1st, previous month) at a local hour in an IANA zone (time-zone
+  math with Intl in the module, not date-fns). Checked every 10 minutes; each due schedule is claimed by one
+  conditional UPDATE on `last_period_start`, so containers and restarts never send a period twice, and a long
+  outage sends only the latest period. New, re-enabled or re-zoned schedules start with the next period.
+  Failed sends aren't retried (`last_error` shows on the page). Removed with the website, kept on reset.
 - **Single sign-on** (`src/lib/sso.ts`): Better Auth `genericOAuth` provider `oidc` when `OIDC_DISCOVERY_URL` and
   `OIDC_CLIENT_ID` are set. Existing users link by email only when the provider marks it verified
   (`requireLocalEmailVerified: false`, provider not "trusted"); new users only with `OIDC_AUTO_CREATE=true`.

@@ -51,6 +51,11 @@ function createDeleteTx(calls: string[]) {
         calls.push('eventData');
       }),
     },
+    websiteReportSchedule: {
+      deleteMany: vi.fn(async () => {
+        calls.push('websiteReportSchedule');
+      }),
+    },
     $executeRawUnsafe: vi.fn(async () => {
       calls.push('rawSql');
     }),
@@ -213,6 +218,7 @@ describe('website delete dependencies', () => {
       'report',
       'alertRule',
       'alertLog',
+      'websiteReportSchedule',
       'release',
       'sourceMap',
       'supportLink',

@@ -61,9 +61,13 @@ export async function register() {
     const { startAlertSchedule } = await import('@/lib/alerts');
     startAlertSchedule();
 
-    // Weekly and monthly email reports (checked hourly; only when SMTP is set up).
+    // Weekly and monthly email reports (checked hourly; only when email is set up).
     const { startEmailReportSchedule } = await import('@/lib/email-reports');
     startEmailReportSchedule();
+
+    // Scheduled PDF reports per website, to nominated addresses (checked every 10 minutes).
+    const { startReportScheduleRunner } = await import('@/lib/report-schedules');
+    startReportScheduleRunner();
 
     // Traffic counters (accepted, dropped and why, server errors), logged every 5 minutes.
     const { startStatsSchedule } = await import('@/lib/metrics');

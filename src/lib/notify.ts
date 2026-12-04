@@ -1,7 +1,9 @@
 /*
  * Delivers a notification to one channel: Slack, Discord, Telegram, a generic webhook, email, or
  * push notifications to the owner's (or team's) devices.
- * Email needs SMTP_URL (e.g. smtp://user:pass@mail.example.com:587) and SMTP_FROM.
+ * Email goes through Resend, with the API key and sender set in Administration → Settings
+ * (lib/email-settings). Without them, SMTP_URL (e.g. smtp://user:pass@mail.example.com:587) and
+ * SMTP_FROM from the environment are used instead.
  */
 import { createHmac } from 'node:crypto';
 
@@ -51,8 +53,22 @@ export interface Notification {
 const TIMEOUT_MS = 10_000;
 const COLORS = { danger: 0xef4444, warning: 0xf59e0b, info: 0x0ea5e9 };
 
-export function isEmailConfigured() {
-  return !!process.env.SMTP_URL && !!process.env.SMTP_FROM;
+const RESEND_URL = 'https://api.resend.com/emails';
+/** Reports are PDFs of a few hundred KB; Resend takes up to 40 MB per email. */
+const EMAIL_TIMEOUT_MS = 30_000;
+
+export const EMAIL_NOT_CONFIGURED =
+  'Email is not set up: add a Resend API key and sender in Administration → Settings.';
+
+async function emailSettings() {
+  const { getEmailSettings, emailProvider } = await import('@/lib/email-settings');
+  const settings = await getEmailSettings();
+  return { settings, provider: emailProvider(settings) };
+}
+
+/** Whether email can be sent: Resend set up in Administration → Settings, or SMTP in the environment. */
+export async function isEmailConfigured() {
+  return !!(await emailSettings()).provider;
 }
 
 /** The app's public address, for links in notifications. */
@@ -128,7 +144,7 @@ export function telegramBody(n: Notification, chatId: string) {
   return { chat_id: chatId, text, parse_mode: 'HTML', disable_web_page_preview: true };
 }
 
-function escapeHtml(value: string) {
+export function escapeHtml(value: string) {
   return value.replace(
     /[&<>"']/g,
     char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!,
@@ -152,20 +168,96 @@ ${n.url ? `<a href="${escapeHtml(n.url)}" style="color:#0ea5e9">Open in Ghostwir
   return { text, html };
 }
 
-/** Sends email through SMTP_URL. Also used for reports. */
-export async function sendEmail(
-  to: string[],
-  subject: string,
-  content: { text: string; html: string },
-) {
-  if (!isEmailConfigured()) {
-    throw new Error('Email is not set up on this server (SMTP_URL and SMTP_FROM).');
+export interface EmailAttachment {
+  filename: string;
+  content: Buffer | Uint8Array;
+}
+
+export interface EmailContent {
+  text: string;
+  html: string;
+  attachments?: EmailAttachment[];
+}
+
+/** The JSON body for Resend's POST /emails. Attachments are sent base64-encoded. */
+export function resendPayload(from: string, to: string[], subject: string, content: EmailContent) {
+  return {
+    from,
+    to,
+    subject,
+    html: content.html,
+    text: content.text,
+    ...(content.attachments?.length && {
+      attachments: content.attachments.map(attachment => ({
+        filename: attachment.filename,
+        content: Buffer.from(attachment.content).toString('base64'),
+      })),
+    }),
+  };
+}
+
+/** Sends one email through Resend; throws with Resend's own explanation when it refuses. */
+export async function sendWithResend(
+  apiKey: string,
+  payload: ReturnType<typeof resendPayload>,
+): Promise<{ id?: string }> {
+  let response: Response;
+  try {
+    response = await fetch(RESEND_URL, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${apiKey}`,
+        'content-type': 'application/json',
+        'user-agent': 'Ghostwire-Analytics',
+      },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(EMAIL_TIMEOUT_MS),
+      redirect: 'error',
+    });
+  } catch (e) {
+    throw new Error(`Could not reach Resend: ${e instanceof Error ? e.message : String(e)}`);
   }
 
-  const { createTransport } = await import('nodemailer');
-  const transport = createTransport(process.env.SMTP_URL);
+  const body = await response.json().catch(() => null);
 
-  await transport.sendMail({ from: process.env.SMTP_FROM, to, subject, ...content });
+  if (!response.ok) {
+    // e.g. { statusCode: 403, name: 'validation_error', message: 'The example.com domain is not verified...' }
+    const detail = typeof body?.message === 'string' ? body.message : body?.error?.message;
+    throw new Error(
+      `Resend refused the email (${response.status}${typeof detail === 'string' && detail ? `): ${detail}` : ')'}`,
+    );
+  }
+
+  return { id: typeof body?.id === 'string' ? body.id : undefined };
+}
+
+/** Sends email through Resend (or SMTP when only that is configured). Also used for reports. */
+export async function sendEmail(to: string[], subject: string, content: EmailContent) {
+  const { settings, provider } = await emailSettings();
+
+  if (provider === 'resend') {
+    await sendWithResend(settings.resendApiKey!, resendPayload(settings.from!, to, subject, content));
+    return;
+  }
+
+  if (provider === 'smtp') {
+    const { createTransport } = await import('nodemailer');
+    const transport = createTransport(process.env.SMTP_URL);
+    const { attachments, ...rest } = content;
+
+    await transport.sendMail({
+      from: process.env.SMTP_FROM,
+      to,
+      subject,
+      ...rest,
+      ...(attachments?.length && {
+        attachments: attachments.map(a => ({ filename: a.filename, content: Buffer.from(a.content) })),
+      }),
+    });
+    return;
+  }
+
+  throw new Error(EMAIL_NOT_CONFIGURED);
 }
 
 export async function sendNotification(channel: Channel, notification: Notification) {
