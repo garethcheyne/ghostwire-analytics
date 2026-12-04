@@ -2,6 +2,15 @@ import { z } from 'zod';
 import { DOMAIN_REGEX } from '@/lib/constants';
 import { pagingParams, searchParams, sortingParams } from '@/lib/schema';
 
+/** Days to keep raw replays, heatmap events and error events (src/lib/retention.ts). */
+const retentionDays = z.number().int().min(1).max(3650);
+
+export const dataRetentionFields = {
+  replayDays: retentionDays.optional(),
+  heatmapDays: retentionDays.optional(),
+  errorDays: retentionDays.optional(),
+};
+
 export const replayConfigInputSchema = z
   .object({
     replayEnabled: z.boolean().optional(),
@@ -49,5 +58,7 @@ export const updateWebsiteRequestSchema = z
     monitorSpanDays: z.number().int().min(1).max(3650).optional(),
     monitorMinuteDays: z.number().int().min(1).max(3650).optional(),
     monitorHourDays: z.number().int().min(1).max(3650).optional(),
+    /** Data retention, in days: replays (saved ones are kept), heatmap events, error events. */
+    ...dataRetentionFields,
   })
   .meta({ id: 'UpdateWebsiteRequest' });

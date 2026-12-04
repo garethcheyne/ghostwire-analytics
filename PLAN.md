@@ -97,7 +97,7 @@ Folded into the client libraries rather than a separate `@ghostwire/next`:
 ## Phase 7 — Hardening ✅
 
 - [x] Rate limiting on the ingest routes (per IP for tracking/replays, per website for errors)
-- [x] Retention job for raw replay/heatmap/error data (`DATA_RETENTION_DAYS`, off unless set)
+- [x] Retention job for raw replay/heatmap/error data (per website: `replay_days`, `heatmap_days`, `error_days`, default 14, hourly)
 - [x] Postgres backups: `docker compose --profile backup up -d` (daily `pg_dump`, rotated)
 - [x] Reverse proxy and TLS via ghostwire-proxy (documented; its `X-Real-IP` gives visitor locations)
 - [ ] Periodically review Umami releases (`git -C reference/umami pull`) for fixes worth porting

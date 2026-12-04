@@ -53,8 +53,19 @@ export async function POST(
   }
 
   const { websiteId } = await params;
-  const { name, domain, shareId, replayConfig, errorsEnabled, monitorSpanDays, monitorMinuteDays, monitorHourDays } =
-    body;
+  const {
+    name,
+    domain,
+    shareId,
+    replayConfig,
+    errorsEnabled,
+    monitorSpanDays,
+    monitorMinuteDays,
+    monitorHourDays,
+    replayDays,
+    heatmapDays,
+    errorDays,
+  } = body;
 
   if (!(await canUpdateWebsite(auth, websiteId))) {
     return unauthorized();
@@ -83,6 +94,9 @@ export async function POST(
       monitorSpanDays,
       monitorMinuteDays,
       monitorHourDays,
+      replayDays,
+      heatmapDays,
+      errorDays,
       ...(replayConfig !== undefined && {
         replayConfig: nextReplayConfig as Prisma.InputJsonObject,
         recorderEnabled: getRecorderEnabled(nextReplayConfig),

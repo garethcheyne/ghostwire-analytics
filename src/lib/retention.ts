@@ -1,124 +1,118 @@
 /*
- * Deletes raw replay, heatmap and error data older than the configured number of days.
- * Off unless configured: nothing is ever deleted until one of these is set (days, 0 = keep):
- *   DATA_RETENTION_DAYS       default for all three
- *   REPLAY_RETENTION_DAYS     replay recordings (saved replays are always kept)
- *   HEATMAP_RETENTION_DAYS    heatmap clicks and scrolls
- *   ERROR_RETENTION_DAYS      error events (groups go once empty, unless ignored)
- * Page views, events and sessions aren't touched.
+ * Deletes raw replay, heatmap and error data past each website's own retention, every hour:
+ *   website.replay_days    replay recordings (saved replays are always kept)
+ *   website.heatmap_days   heatmap clicks and scrolls
+ *   website.error_days     error events (groups go once empty, unless ignored)
+ * Each defaults to 14 days and is set in Website settings › Data. Page views, events, visitor
+ * sessions and session data aren't touched: traffic is kept long-term.
+ *
+ * The DATA_RETENTION_DAYS / REPLAY_ / HEATMAP_ / ERROR_RETENTION_DAYS environment variables that
+ * used to drive this are no longer read; a warning is logged at start when one is still set.
  */
 import { log } from '@/lib/logger';
 import prisma from '@/lib/prisma';
 
-const DAY_MS = 24 * 60 * 60 * 1000;
 const BATCH_SIZE = 5000;
-const INTERVAL_MS = 6 * 60 * 60 * 1000;
+const INTERVAL_MS = 60 * 60 * 1000;
 const FIRST_RUN_DELAY_MS = 5 * 60 * 1000;
 
-export interface RetentionDays {
-  replays: number;
-  heatmaps: number;
-  errors: number;
+export const DATA_RETENTION_DEFAULT_DAYS = 14;
+export const DATA_RETENTION_MAX_DAYS = 3650;
+
+/** Environment variables from before retention was a per-website setting. */
+export const LEGACY_RETENTION_ENV = [
+  'DATA_RETENTION_DAYS',
+  'REPLAY_RETENTION_DAYS',
+  'HEATMAP_RETENTION_DAYS',
+  'ERROR_RETENTION_DAYS',
+] as const;
+
+/** The legacy retention variables that are set (and now ignored). */
+export function legacyRetentionEnv(env: Record<string, string | undefined> = process.env) {
+  return LEGACY_RETENTION_ENV.filter(name => (env[name] ?? '').trim() !== '');
 }
 
-function days(value: string | undefined, fallback: number) {
-  if (value === undefined || value.trim() === '') return fallback;
-  const parsed = Number(value);
-  return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : 0;
-}
-
-export function getRetentionDays(env: Record<string, string | undefined> = process.env) {
-  const fallback = days(env.DATA_RETENTION_DAYS, 0);
-
-  return {
-    replays: days(env.REPLAY_RETENTION_DAYS, fallback),
-    heatmaps: days(env.HEATMAP_RETENTION_DAYS, fallback),
-    errors: days(env.ERROR_RETENTION_DAYS, fallback),
-  } satisfies RetentionDays;
-}
-
-/** Runs a batched delete until it removes nothing more; returns the rows removed. */
-async function deleteInBatches(run: () => Promise<number>) {
+/** Runs a batched delete until it removes fewer than a batch; returns the rows removed. */
+async function deleteInBatches(sql: string) {
   let total = 0;
 
   for (;;) {
-    const deleted = await run();
+    const deleted = await prisma.client.$executeRawUnsafe(sql, BATCH_SIZE);
     total += deleted;
     if (deleted < BATCH_SIZE) return total;
   }
 }
 
-export async function runRetention(
-  retention: RetentionDays = getRetentionDays(),
-  now = new Date(),
-) {
-  const client = prisma.client;
-  const cutoff = (numDays: number) => new Date(now.getTime() - numDays * DAY_MS);
-  const result = { replays: 0, heatmaps: 0, errorEvents: 0, errorGroups: 0 };
-
-  if (retention.replays) {
-    const before = cutoff(retention.replays);
-    result.replays = await deleteInBatches(
-      () =>
-        client.$executeRaw`
-        delete from session_replay where replay_id in (
-          select r.replay_id from session_replay r
-          where r.created_at < ${before}
-            and not exists (
-              select 1 from session_replay_saved s
-              where s.website_id = r.website_id and s.visit_id = r.visit_id
-            )
-          limit ${BATCH_SIZE}
-        )`,
-    );
-  }
-
-  if (retention.heatmaps) {
-    const before = cutoff(retention.heatmaps);
-    result.heatmaps = await deleteInBatches(
-      () =>
-        client.$executeRaw`
-        delete from heatmap_event where heatmap_event_id in (
-          select heatmap_event_id from heatmap_event
-          where created_at < ${before}
-          limit ${BATCH_SIZE}
-        )`,
-    );
-  }
-
-  if (retention.errors) {
-    const before = cutoff(retention.errors);
-    result.errorEvents = await deleteInBatches(
-      () =>
-        client.$executeRaw`
-        delete from error_event where error_event_id in (
-          select error_event_id from error_event
-          where created_at < ${before}
-          limit ${BATCH_SIZE}
-        )`,
-    );
-    // Ignored groups stay, so an ignored error doesn't come back as new.
-    result.errorGroups = await client.$executeRaw`
-      delete from error_group g
-      where g.last_seen < ${before}
-        and g.status <> 'ignored'
-        and not exists (select 1 from error_event e where e.error_group_id = g.error_group_id)`;
-  }
-
-  return result;
+/**
+ * One batch of rows past each website's retention, oldest first, deleted by ctid. The same shape as
+ * monitoring retention (src/lib/monitoring/schedule.ts, see its comment): the lateral subquery runs
+ * per website, so its cutoff is a single value the planner can push into the
+ * `(website_id, created_at)` index, and `order by created_at` walks that index from the oldest row.
+ * A plain `created_at < cutoff` (or a join taking the cutoff from the website row) can't use it.
+ * Table and column names are fixed below, never user input.
+ */
+function expiredBatchSql(table: string, days: string, extra = '') {
+  return `
+    delete from ${table} where ctid = any(array(
+      select x.ctid from website w
+      cross join lateral (
+        select t.ctid from ${table} t
+        where t.website_id = w.website_id
+          and t.created_at < now() - make_interval(days => w.${days})${extra}
+        order by t.created_at
+        limit $1) x
+      limit $1))`;
 }
 
-let started = false;
+// Saved replays are kept forever: skip chunks of any visit that was saved.
+const NOT_SAVED = `
+          and not exists (
+            select 1 from session_replay_saved s
+            where s.website_id = t.website_id and s.visit_id = t.visit_id)`;
 
-/** Schedules retention every 6 hours (first run 5 minutes after start), when configured. */
+export const RETENTION_SQL = {
+  replays: expiredBatchSql('session_replay', 'replay_days', NOT_SAVED),
+  heatmaps: expiredBatchSql('heatmap_event', 'heatmap_days'),
+  errorEvents: expiredBatchSql('error_event', 'error_days'),
+  // Ignored groups stay, so an ignored error doesn't come back as new.
+  errorGroups: `
+    delete from error_group g using website w
+    where w.website_id = g.website_id
+      and g.last_seen < now() - make_interval(days => w.error_days)
+      and g.status <> 'ignored'
+      and not exists (select 1 from error_event e where e.error_group_id = g.error_group_id)`,
+} as const;
+
+/** Deletes replay, heatmap and error data past each website's retention. Returns rows removed per table. */
+export async function runRetention() {
+  const replays = await deleteInBatches(RETENTION_SQL.replays);
+  const heatmaps = await deleteInBatches(RETENTION_SQL.heatmaps);
+  const errorEvents = await deleteInBatches(RETENTION_SQL.errorEvents);
+  const errorGroups = await prisma.client.$executeRawUnsafe(RETENTION_SQL.errorGroups);
+
+  return { replays, heatmaps, errorEvents, errorGroups };
+}
+
+const STARTED = Symbol.for('ghostwire.retention.schedule');
+
+/** Runs retention every hour, the first time 5 minutes after start. Always on. */
 export function startRetentionSchedule() {
-  const retention = getRetentionDays();
-  if (started || (!retention.replays && !retention.heatmaps && !retention.errors)) return;
-  started = true;
+  const store = globalThis as unknown as Record<symbol, boolean | undefined>;
+  if (store[STARTED]) return;
+  store[STARTED] = true;
+
+  const legacy = legacyRetentionEnv();
+  if (legacy.length) {
+    log.warn('config.retention_env', {
+      message:
+        'Retention is now a per-site setting (Website settings › Data retention); these variables are ignored.',
+      variables: legacy,
+    });
+  }
 
   const run = async () => {
     try {
-      const removed = await runRetention(retention);
+      const removed = await runRetention();
       if (Object.values(removed).some(Boolean)) {
         log.info('retention.removed', removed);
       }

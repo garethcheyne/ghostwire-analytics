@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Settings } from 'lucide-react';
 import Link from 'next/link';
 import { toast } from 'sonner';
+import { DataRetentionCard } from '@/components/admin/data-retention-card';
 import { EmailSettingsCard } from '@/components/admin/email-settings-card';
 import { PageHeader } from '@/components/page-header';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -41,6 +42,7 @@ export function AdminSettingsView() {
     <div className="space-y-6">
       <PageHeader icon={Settings} title="Settings" description="Settings for the whole instance. Sign-in rules are under Security." />
       <EmailSettingsCard />
+      <DataRetentionCard />
       <Card>
         <CardHeader>
           <CardTitle>Self monitoring</CardTitle>

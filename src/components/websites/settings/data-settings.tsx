@@ -234,16 +234,32 @@ function DeleteAction() {
   );
 }
 
-const RETENTION_FIELDS = [
+const MONITORING_FIELDS = [
   { key: 'monitorSpanDays', label: 'Traces', hint: 'Default 7' },
   { key: 'monitorMinuteDays', label: 'Per-minute metrics', hint: 'Default 30' },
   { key: 'monitorHourDays', label: 'Hourly metrics', hint: 'Default 396 (13 months)' },
 ] as const;
 
-type RetentionKey = (typeof RETENTION_FIELDS)[number]['key'];
+const DATA_FIELDS = [
+  { key: 'replayDays', label: 'Session replays', hint: 'Default 14. Saved replays are never deleted.' },
+  { key: 'heatmapDays', label: 'Heatmaps', hint: 'Default 14. Raw clicks and scrolls.' },
+  { key: 'errorDays', label: 'Errors and crashes', hint: 'Default 14. Ignored errors stay ignored.' },
+] as const;
 
-/** How long system monitoring data is kept for this site (enforced hourly). */
-function MonitoringRetention() {
+type RetentionKey = (typeof MONITORING_FIELDS)[number]['key'] | (typeof DATA_FIELDS)[number]['key'];
+
+/** Days to keep one kind of data for this site, enforced hourly. */
+function RetentionCard({
+  id,
+  title,
+  description,
+  fields,
+}: {
+  id: string;
+  title: string;
+  description: string;
+  fields: readonly { key: RetentionKey; label: string; hint: string }[];
+}) {
   const website = useCurrentWebsite();
   const { data } = useWebsite(website.id);
   const update = useUpdateWebsite(website.id);
@@ -252,16 +268,16 @@ function MonitoringRetention() {
   if (!data) return null;
 
   const value = (key: RetentionKey) => draft[key] ?? String(data[key] ?? '');
-  const valid = RETENTION_FIELDS.every(({ key }) => {
+  const valid = fields.every(({ key }) => {
     const n = Number(value(key));
     return Number.isInteger(n) && n >= 1 && n <= 3650;
   });
-  const dirty = RETENTION_FIELDS.some(({ key }) => draft[key] !== undefined && draft[key] !== String(data[key]));
+  const dirty = fields.some(({ key }) => draft[key] !== undefined && draft[key] !== String(data[key]));
 
   async function save() {
     try {
       await update.mutateAsync(
-        Object.fromEntries(RETENTION_FIELDS.map(({ key }) => [key, Number(value(key))])) as Record<RetentionKey, number>,
+        Object.fromEntries(fields.map(({ key }) => [key, Number(value(key))])) as Partial<Record<RetentionKey, number>>,
       );
       setDraft({});
       toast.success('Retention saved');
@@ -273,18 +289,16 @@ function MonitoringRetention() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>System monitoring data</CardTitle>
-        <CardDescription>
-          Days to keep the OpenTelemetry data apps send to this site. Older data is deleted every hour.
-        </CardDescription>
+        <CardTitle>{title}</CardTitle>
+        <CardDescription>{description}</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
         <div className="grid max-w-2xl gap-4 sm:grid-cols-3">
-          {RETENTION_FIELDS.map(({ key, label, hint }) => (
+          {fields.map(({ key, label, hint }) => (
             <Field key={key}>
-              <FieldLabel htmlFor={`retention-${key}`}>{label}</FieldLabel>
+              <FieldLabel htmlFor={`${id}-${key}`}>{label}</FieldLabel>
               <Input
-                id={`retention-${key}`}
+                id={`${id}-${key}`}
                 type="number"
                 min={1}
                 max={3650}
@@ -314,7 +328,18 @@ function MonitoringRetention() {
 export function DataSettings() {
   return (
     <div className="flex flex-col gap-6">
-      <MonitoringRetention />
+      <RetentionCard
+        id="data-retention"
+        title="Data retention"
+        description="Days to keep session replays, heatmap clicks and scrolls, and error reports. Older data is deleted every hour. Traffic (page views, events and visitors) is kept long-term, and saved replays are never deleted."
+        fields={DATA_FIELDS}
+      />
+      <RetentionCard
+        id="monitoring-retention"
+        title="System monitoring data"
+        description="Days to keep the OpenTelemetry data apps send to this site. Older data is deleted every hour."
+        fields={MONITORING_FIELDS}
+      />
       <DataActions />
     </div>
   );

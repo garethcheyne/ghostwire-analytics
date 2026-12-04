@@ -153,10 +153,11 @@ start (`config.auth_secret`, `config.auth_url`). `LOG_LEVEL=debug` adds more det
 - **Backups**: `docker compose --profile backup up -d` writes a daily `pg_dump` to `./backups`
   and keeps `BACKUP_KEEP_DAYS` (default 14). Restore one into the running database with
   `docker compose exec -T db pg_restore -U ghostwire -d ghostwire_analytics --clean < backups/<file>.dump`.
-- **Retention** (optional): `DATA_RETENTION_DAYS=90` deletes replay, heatmap and error data
-  older than 90 days, every 6 hours. `REPLAY_`, `HEATMAP_` and `ERROR_RETENTION_DAYS` override it
-  per kind. Saved replays are kept, and page views and events are never deleted. Unset, nothing
-  is deleted.
+- **Retention**: each website keeps session replays, heatmap events and error reports for its own
+  number of days (Website settings › Data, default 14; Administration › Settings applies days to
+  every site at once). Older data is deleted every hour. Saved replays are kept, and traffic (page
+  views, events, visitors) is never deleted. The old `DATA_RETENTION_DAYS` / `REPLAY_` / `HEATMAP_`
+  / `ERROR_RETENTION_DAYS` variables are ignored (a warning is logged when one is set).
 - **Rate limits**: tracking calls are capped per visitor IP (600 a minute, replays 240) and error
   reports per website (600 a minute). Counters are in memory; with more than one app container,
   set `RATE_LIMIT_STORE=postgres` so they're shared.
